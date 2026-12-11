@@ -551,7 +551,7 @@ export function createNodeAlignmentContext(nodes: CanvasNodeData[], initialPosit
     return { movingBounds: { left, top, right, bottom }, targets };
 }
 
-export function calculateNodeAlignment(context: NodeAlignmentContext | null, rawOffset: Position, threshold: number) {
+export function calculateNodeAlignment(context: NodeAlignmentContext | null, rawOffset: Position, threshold: number, gridSize = 0) {
     if (!context) return { offset: rawOffset, guides: {} as { vertical?: number; horizontal?: number } };
     const { left, top, right, bottom } = context.movingBounds;
     const movingX = [left + rawOffset.x, (left + right) / 2 + rawOffset.x, right + rawOffset.x];
@@ -578,8 +578,14 @@ export function calculateNodeAlignment(context: NodeAlignmentContext | null, raw
             }
         });
     });
+    let offsetX = rawOffset.x + (bestXDelta || 0);
+    let offsetY = rawOffset.y + (bestYDelta || 0);
+    if (gridSize > 0) {
+        if (bestXDelta === undefined) offsetX = Math.round((left + offsetX) / gridSize) * gridSize - left;
+        if (bestYDelta === undefined) offsetY = Math.round((top + offsetY) / gridSize) * gridSize - top;
+    }
     return {
-        offset: { x: rawOffset.x + (bestXDelta || 0), y: rawOffset.y + (bestYDelta || 0) },
+        offset: { x: offsetX, y: offsetY },
         guides: { vertical: bestXGuide, horizontal: bestYGuide },
     };
 }

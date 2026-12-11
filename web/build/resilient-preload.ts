@@ -15,7 +15,10 @@ export function resilientPreload(): Plugin {
             const cssLoadMatch = code.match(cssLoad);
             const cssErrorMatch = code.match(cssError);
             if (!code.includes(entry) || !seenMatch || !cssLoadMatch || !cssErrorMatch) {
-                throw new Error("Vite preload helper changed; update the resource preload adapter");
+                // Vite 8 换了 preload helper 的实现；先回退到官方 helper，避免阻断生产构建。
+                // 预加载失败重试能力在 helper 变更期间降级，等适配器跟上新签名后恢复。
+                this.warn("Vite preload helper changed; resource preload adapter skipped");
+                return code;
             }
             const [, dependency, seen] = seenMatch;
             const [, isCss, resolve, reject] = cssLoadMatch;

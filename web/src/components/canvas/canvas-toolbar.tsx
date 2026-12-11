@@ -1,7 +1,7 @@
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useId, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { Switch } from "@/components/ui/base/switch";
-import { Ellipsis, Palette, Info, Settings2 } from "lucide-react";
+import { Ellipsis, LayoutGrid, Magnet, Palette, Info, Settings2, Workflow, Waypoints } from "lucide-react";
 
 import { FloatingDock } from "@/components/ui/aceternity/floating-dock";
 import { SpotlightSurface } from "@/components/ui/aceternity/spotlight-surface";
@@ -16,6 +16,7 @@ import { canvasDockStyle } from "@/lib/canvas/canvas-aceternity-style";
 import type { CanvasAppearance } from "@/lib/canvas/canvas-appearance";
 import { canvasThemes, type CanvasBackgroundMode, type CanvasTheme } from "@/lib/canvas-theme";
 import { readToolbarPrefs, resolveMainToolbarLayout, type ToolContext, type ToolbarHandlers, type ToolbarPrefs } from "@/lib/canvas/tool-registry";
+import { readCanvasSnapSettings, writeCanvasSnapSettings } from "@/lib/canvas/canvas-snap-settings";
 import { useActiveTheme } from "@/stores/canvas/use-canvas-theme-store";
 import { useTranslation } from "react-i18next";
 import { useMediaQuery } from "@/hooks/use-media-query";
@@ -44,6 +45,7 @@ export function CanvasToolbar({
     onAddDrawing,
     onAddExtensionNode,
     onAddWorkflow,
+    onOpenWorkflow,
     onOpenPrevis,
     onUndo,
     onRedo,
@@ -82,6 +84,7 @@ export function CanvasToolbar({
     onAddDrawing: () => void;
     onAddExtensionNode: (type: CanvasNodeTypeId) => void;
     onAddWorkflow: () => void;
+    onOpenWorkflow?: () => void;
     onOpenPrevis: () => void;
     onUndo: () => void;
     onRedo: () => void;
@@ -113,6 +116,7 @@ export function CanvasToolbar({
     const [settingsOpen, setSettingsOpen] = useState(false);
     const [panelX, setPanelX] = useState("50%");
     const [prefs, setPrefs] = useState<ToolbarPrefs | null>(() => readToolbarPrefs("main"));
+    const [snapSettings, setSnapSettings] = useState(() => readCanvasSnapSettings());
 
     useEffect(() => {
         if (panel) bringToFront();
@@ -254,6 +258,7 @@ export function CanvasToolbar({
     const mobile = useMediaQuery("(max-width: 767px)");
     const { dock, more, destructive } = resolveMainToolbarLayout(ctx, prefs, mobile ? 1 : 4);
     const settingsCommand = { id: "tool-settings", label: t("canvasC.toolbar.settings", "工具栏设置"), icon: <Settings2 />, onClick: handlers.onToggleSettingsPanel };
+    const workflowCommand = onOpenWorkflow ? { id: "tool-workflows", label: "自动化工作流", icon: <Workflow />, onClick: onOpenWorkflow } : null;
 
     // 中央空白起点与主工具栏共用同一份命令解析，避免素材类型和插件节点逐渐分叉。
     const createCommands = useCanvasCreateCommands(ctx, runAddAction);
@@ -284,7 +289,7 @@ export function CanvasToolbar({
                     id={moreId}
                     label={moreLabel}
                     x={panelX}
-                    commands={[...more, settingsCommand]}
+                    commands={[...more, ...(workflowCommand ? [workflowCommand] : []), settingsCommand]}
                     destructive={destructive}
                     onDismiss={() => setPanel(null)}
                     onChoose={(command, event) => {
@@ -335,6 +340,41 @@ export function CanvasToolbar({
                                     {t("canvasC.toolbar.mediaInfo")}
                                 </span>
                                 <Switch size="sm" checked={showImageInfo} onChange={onShowImageInfoChange} />
+                            </div>
+                            <div className="mt-2 space-y-2 rounded-[var(--dock-item-radius-labeled)] border px-2 py-2" style={{ background: theme.spatial.surface, borderColor: theme.toolbar.border }}>
+                                <div className="flex items-center justify-between gap-2">
+                                    <span className="inline-flex min-w-0 items-center gap-2 text-[var(--fs-caption)] font-semibold">
+                                        <LayoutGrid className="size-3" />
+                                        网格吸附 <span className="font-normal opacity-40">{snapSettings.gridSize}px</span>
+                                    </span>
+                                    <Switch
+                                        size="sm"
+                                        checked={snapSettings.grid}
+                                        onChange={(checked) => setSnapSettings(writeCanvasSnapSettings({ grid: checked }))}
+                                    />
+                                </div>
+                                <div className="flex items-center justify-between gap-2">
+                                    <span className="inline-flex min-w-0 items-center gap-2 text-[var(--fs-caption)] font-semibold">
+                                        <Magnet className="size-3" />
+                                        对象吸附
+                                    </span>
+                                    <Switch
+                                        size="sm"
+                                        checked={snapSettings.objects}
+                                        onChange={(checked) => setSnapSettings(writeCanvasSnapSettings({ objects: checked }))}
+                                    />
+                                </div>
+                                <div className="flex items-center justify-between gap-2">
+                                    <span className="inline-flex min-w-0 items-center gap-2 text-[var(--fs-caption)] font-semibold">
+                                        <Waypoints className="size-3" />
+                                        连线流动
+                                    </span>
+                                    <Switch
+                                        size="sm"
+                                        checked={snapSettings.connectionFlow}
+                                        onChange={(checked) => setSnapSettings(writeCanvasSnapSettings({ connectionFlow: checked }))}
+                                    />
+                                </div>
                             </div>
                         </SpotlightSurface>
                     </motion.div>

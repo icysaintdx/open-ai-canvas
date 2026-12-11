@@ -38,6 +38,7 @@ type UseCanvasKeyboardOptions = {
     toggleFocusMode: () => void;
     onOpenSearch: () => void;
     beginBatchConnection: () => void;
+    onCanvasToolChange?: (tool: "move" | "box-select") => void;
 };
 
 type TextSelectionLike = {
@@ -86,6 +87,7 @@ export function useCanvasKeyboard({
     toggleFocusMode,
     onOpenSearch,
     beginBatchConnection,
+    onCanvasToolChange,
 }: UseCanvasKeyboardOptions) {
     useEffect(() => {
         if (!enabled) return;
@@ -134,6 +136,11 @@ export function useCanvasKeyboard({
             if (isTextEditingTarget && !isReferencePickEscape) return;
             const isCanvasControlTarget = Boolean(target?.closest("[data-canvas-no-zoom]"));
             if (isCanvasControlTarget && !isReferencePickEscape && !(isModifierShortcut && !event.altKey && (key === "c" || key === "v"))) return;
+            if (!isModifierShortcut && !event.altKey && onCanvasToolChange && (key === "v" || key === "h")) {
+                event.preventDefault();
+                onCanvasToolChange(key === "v" ? "box-select" : "move");
+                return;
+            }
             if (event.altKey && !isModifierShortcut && key === "l") {
                 event.preventDefault();
                 if (!event.repeat && selectedNodeIdsRef.current.size > 0) beginBatchConnection();
@@ -254,6 +261,7 @@ export function useCanvasKeyboard({
         fitCanvasSelection,
         focusMode,
         nodesRef,
+        onCanvasToolChange,
         onExitReferencePick,
         onOpenSearch,
         pasteCopiedNodes,

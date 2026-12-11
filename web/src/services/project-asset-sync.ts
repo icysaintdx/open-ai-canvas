@@ -162,7 +162,7 @@ async function persistCanvasNodeAsset(options: EnsureCanvasNodeAssetOptions): Pr
 function projectAssetLinkQueueForScope(scope: string) {
     let queue = projectAssetLinkQueues.get(scope);
     if (!queue) {
-        queue = createCanvasProjectAssetLinkQueue(localForageStorageForScope(scope), projectAssetLinkQueueKey);
+        queue = createCanvasProjectAssetLinkQueue(localForageStorageForScope(scope) as unknown as Storage, projectAssetLinkQueueKey);
         projectAssetLinkQueues.set(scope, queue);
     }
     return queue;

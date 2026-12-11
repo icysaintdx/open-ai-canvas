@@ -86,10 +86,10 @@ export function suggestedAgentAvatarClipStates(manifest: AgentAvatarBundleManife
 }
 
 export const DEFAULT_CANVAS_APPEARANCE: CanvasAppearance = {
-    agentName: "影策",
+    agentName: "画布助手",
     launcherLabel: "Agent",
     panelTitle: "画布助手",
-    welcomeTitle: "在这里，和{agentName}让灵感，慢慢成形",
+    welcomeTitle: "在这里，和{agentName}把灵感慢慢做成作品",
     welcomeDescription: "从一个想法开始，和{agentName}一起创作。",
     inputPlaceholder: "输入操作指导；用 @ 引用画布节点，用 / 或 、 引用 Skills",
     avatarType: "bundle",

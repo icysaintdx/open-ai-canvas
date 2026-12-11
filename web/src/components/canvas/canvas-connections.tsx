@@ -9,6 +9,7 @@ import { batchReferenceHandleY } from "@/lib/canvas/canvas-batch-table";
 import { batchCellAnchor, parseBatchCellHandle, type BatchScroll } from "@/lib/canvas/canvas-batch-references";
 import type { CanvasConnection, CanvasNodeData, ConnectionHandle, Position } from "@/types/canvas";
 import { useCanvasVisualNode } from "./canvas-node-resize-motion";
+import { useCanvasConnectionFlow } from "@/lib/canvas/canvas-snap-settings";
 
 export const ConnectionPath = React.memo(function ConnectionPath({
     connection,
@@ -39,6 +40,7 @@ export const ConnectionPath = React.memo(function ConnectionPath({
 }) {
     const { t } = useTranslation();
     const theme = canvasThemes[useActiveTheme()];
+    const connectionFlow = useCanvasConnectionFlow();
     const from = useCanvasVisualNode(sourceFrom);
     const to = useCanvasVisualNode(sourceTo);
     const [hovered, setHovered] = useState(false);
@@ -82,6 +84,18 @@ export const ConnectionPath = React.memo(function ConnectionPath({
                 fill="none"
                 strokeLinecap="round"
                 strokeLinejoin="round"
+                style={{ pointerEvents: "none" }}
+            /> : null}
+            {showVisual && connectionFlow && !emphasized ? <path
+                className="canvas-connection-flow"
+                d={pathD}
+                stroke={theme.connection.stroke}
+                strokeWidth={CANVAS_CONNECTION_STROKE_WIDTH}
+                strokeOpacity={0.55}
+                strokeDasharray="2 20"
+                strokeLinecap="round"
+                vectorEffect="non-scaling-stroke"
+                fill="none"
                 style={{ pointerEvents: "none" }}
             /> : null}
             {showVisual ? <>

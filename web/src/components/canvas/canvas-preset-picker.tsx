@@ -1,6 +1,8 @@
 import { useMemo, useState } from "react";
 import { Input, Popover } from "antd";
-import { LayoutTemplate, Search } from "lucide-react";
+import { LayoutTemplate, Library, Search } from "lucide-react";
+
+import { CanvasPromptLibraryDialog } from "./canvas-prompt-library-dialog";
 
 import { canvasThemes } from "@/lib/canvas-theme";
 import { usePopoverAnchorAlign } from "@/hooks/use-popover-anchor-align";
@@ -32,6 +34,7 @@ export function CanvasPresetPicker({
 }) {
     const theme = canvasThemes[useActiveTheme()];
     const [internalOpen, setInternalOpen] = useState(false);
+    const [libraryOpen, setLibraryOpen] = useState(false);
     const [query, setQuery] = useState("");
     const actualOpen = open ?? internalOpen;
     const popoverRef = usePopoverAnchorAlign(actualOpen);
@@ -90,7 +93,7 @@ export function CanvasPresetPicker({
                                 <span className="flex items-center gap-2 text-xs font-semibold" style={{ color: theme.node.text }}>
                                     <span className="truncate">{preset.name}</span>
                                     <span className="shrink-0 text-[var(--fs-micro)] font-medium" style={{ color: theme.accent.primary }}>
-                                        {preset.source === "skill" ? "技能" : "预设"}
+                                        {preset.source === "skill" ? "技能" : preset.source === "library" ? "词库" : "预设"}
                                     </span>
                                 </span>
                                 <span className="mt-0.5 block truncate text-[var(--fs-tiny)] leading-4" style={{ color: theme.node.muted }}>
@@ -105,31 +108,56 @@ export function CanvasPresetPicker({
                     </div>
                 )}
             </div>
+            <button
+                type="button"
+                className="mt-1 flex w-full items-center gap-2 rounded-lg border-t border-foreground/10 px-2 py-2 text-left text-xs font-medium transition hover:bg-foreground/[0.04]"
+                onClick={() => {
+                    setOpen(false);
+                    setLibraryOpen(true);
+                }}
+            >
+                <Library className="size-3.5 shrink-0" />
+                <span className="min-w-0 flex-1">
+                    浏览公开提示词库
+                    <span className="ml-1 font-normal opacity-45">1887 条 · 原画布 + GitHub 公开库</span>
+                </span>
+                <span className="shrink-0 opacity-40">→</span>
+            </button>
         </div>
     );
 
     return (
-        <Popover
-            ref={popoverRef}
-            open={actualOpen}
-            onOpenChange={setOpen}
-            trigger="click"
-            placement="topLeft"
-            arrow={false}
-            content={content}
-            classNames={{ root: "canvas-preset-picker-popover", container: "canvas-composer-popover-surface", content: "canvas-composer-popover-content" }}
-        >
-            <button
-                type="button"
-                className={`canvas-preset-picker-trigger ${appearance === "quiet" ? "canvas-node-composer-header-action" : ""} inline-flex shrink-0 items-center justify-center gap-1 rounded-lg transition focus-visible:outline-none ${compact ? "size-6" : dense ? "h-6 px-2" : "h-7 px-2"}`}
-                style={appearance === "quiet" ? undefined : { background: theme.accent.primarySoft, color: theme.accent.primary }}
-                title={appearance === "quiet" ? "提示词模板" : "打开提示词预设"}
-                aria-label={appearance === "quiet" ? "提示词模板" : "打开提示词预设"}
-                aria-expanded={actualOpen}
+        <>
+            <Popover
+                ref={popoverRef}
+                open={actualOpen}
+                onOpenChange={setOpen}
+                trigger="click"
+                placement="topLeft"
+                arrow={false}
+                content={content}
+                classNames={{ root: "canvas-preset-picker-popover", container: "canvas-composer-popover-surface", content: "canvas-composer-popover-content" }}
             >
-                {appearance === "quiet" ? <LayoutTemplate className="size-3" /> : <LayoutTemplate className={dense ? "size-3" : "size-3.5"} />}
-                {compact ? null : <span className="text-[var(--fs-tiny)] font-medium">{appearance === "quiet" ? "提示词模板" : "预设"}</span>}
-            </button>
-        </Popover>
+                <button
+                    type="button"
+                    className={`canvas-preset-picker-trigger ${appearance === "quiet" ? "canvas-node-composer-header-action" : ""} inline-flex shrink-0 items-center justify-center gap-1 rounded-lg transition focus-visible:outline-none ${compact ? "size-6" : dense ? "h-6 px-2" : "h-7 px-2"}`}
+                    style={appearance === "quiet" ? undefined : { background: theme.accent.primarySoft, color: theme.accent.primary }}
+                    title={appearance === "quiet" ? "提示词模板" : "打开提示词预设"}
+                    aria-label={appearance === "quiet" ? "提示词模板" : "打开提示词预设"}
+                    aria-expanded={actualOpen}
+                >
+                    {appearance === "quiet" ? <LayoutTemplate className="size-3" /> : <LayoutTemplate className={dense ? "size-3" : "size-3.5"} />}
+                    {compact ? null : <span className="text-[var(--fs-tiny)] font-medium">{appearance === "quiet" ? "提示词模板" : "预设"}</span>}
+                </button>
+            </Popover>
+            <CanvasPromptLibraryDialog
+                open={libraryOpen}
+                onClose={() => setLibraryOpen(false)}
+                onSelect={(preset) => {
+                    onSelect(preset);
+                    setLibraryOpen(false);
+                }}
+            />
+        </>
     );
 }

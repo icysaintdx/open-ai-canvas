@@ -41,7 +41,7 @@ const inProcessRecords = new Map<string, string>();
 const inProcessLockTails = new Map<string, Promise<void>>();
 
 function effectStorage(scope: string): EffectStorage {
-    if (typeof window !== "undefined") return localForageStorageForScope(scope);
+    if (typeof window !== "undefined") return localForageStorageForScope(scope) as unknown as EffectStorage;
     return {
         getItem: async (name) => inProcessRecords.get(name) ?? null,
         setItem: async (name, value) => {

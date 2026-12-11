@@ -77,6 +77,7 @@ import { CanvasReferencePickerBar, type CanvasReferencePickState } from "@/compo
 import { CanvasVideoDraftActions } from "@/components/canvas/canvas-video-draft-actions";
 import { handleListGenerate } from "./list-mode-generator";
 import { CanvasToolbar } from "@/components/canvas/canvas-toolbar";
+import { CanvasWorkflowPanel } from "@/components/canvas/canvas-workflow-panel";
 import { useCanvasCreateCommands } from "@/components/canvas/use-canvas-create-commands";
 import { AssetPickerModal, assetPickerSelectionToInsertPayloads, type InsertAssetPayload } from "@/components/canvas/asset-picker-modal";
 import { getProject, listCharacters, type ProjectAsset } from "@/services/api/projects";
@@ -333,6 +334,7 @@ function CanvasViewportPage() {
     const [characterLibraryPosition, setCharacterLibraryPosition] = useState<Position | undefined>();
     const [drawingNodeId, setDrawingNodeId] = useState<string | null>(null);
     const [stylePickerOpen, setStylePickerOpen] = useState(false);
+    const [workflowPanelOpen, setWorkflowPanelOpen] = useState(false);
     // 姿势库：null 表示未打开，position 为右键菜单落点，缺省插到视口中心。
     const [poseLibraryRequest, setPoseLibraryRequest] = useState<{ position?: Position } | null>(null);
     const [infoNodeId, setInfoNodeId] = useState<string | null>(null);
@@ -1954,6 +1956,7 @@ function CanvasViewportPage() {
         exitFocusMode,
         toggleFocusMode,
         onOpenSearch: () => setNodeSearchOpen(true),
+        onCanvasToolChange: setCanvasTool,
         beginBatchConnection: () => {
             const selected = selectedNodeIdsRef.current;
             const hasFrame = [...selected].some((id) => isFrameNode(nodesRef.current.find((node) => node.id === id)));
@@ -3234,6 +3237,7 @@ function CanvasViewportPage() {
                             ) : null}
 
                             <CanvasStylePickerModal open={stylePickerOpen} value={activeStylePresetId} applying={styleApplying} onClose={() => setStylePickerOpen(false)} onSelect={selectCanvasStyle} />
+                            <CanvasWorkflowPanel open={workflowPanelOpen} onClose={() => setWorkflowPanelOpen(false)} />
 
                             <div className="relative flex min-h-0 min-w-0 flex-1">
                                 <div className="relative min-w-0 flex-1 overflow-clip">
@@ -3403,6 +3407,7 @@ function CanvasViewportPage() {
                                             onAddDrawing={() => createNode(CanvasNodeType.Drawing)}
                                             onAddExtensionNode={(type) => createNode(type)}
                                             onAddWorkflow={() => createNode(CanvasNodeType.Config)}
+                                            onOpenWorkflow={() => setWorkflowPanelOpen(true)}
                                             onOpenPrevis={() => createPrevisShot("empty")}
                                             onUndo={undoCanvas}
                                             onRedo={redoCanvas}
@@ -3651,7 +3656,7 @@ function CanvasViewportPage() {
                                 onDelete={(node) => deleteNodes(new Set([node.id]))}
                             />
 
-                            {isMiniMapOpen && !focusMode ? <Minimap nodes={nodes} viewport={viewport} viewportSize={size} canvasContainerRef={containerRef} onViewportPreviewChange={previewViewport} onViewportChange={handleViewportChange} /> : null}
+                            {isMiniMapOpen && !focusMode ? <Minimap nodes={nodes} selectedNodeIds={selectedNodeIds} viewport={viewport} viewportSize={size} canvasContainerRef={containerRef} onViewportPreviewChange={previewViewport} onViewportChange={handleViewportChange} /> : null}
 
                             {!focusMode ? (
                                 <CanvasOverlayLayerContainer

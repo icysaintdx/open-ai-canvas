@@ -5,6 +5,7 @@ import { CANVAS_CONNECTION_STROKE_WIDTH, canvasThemes } from "@/lib/canvas-theme
 import { useActiveTheme } from "@/stores/canvas/use-canvas-theme-store";
 
 import { canvasConnectionPath, CanvasConnectionBeam, ConnectionPath } from "@/components/canvas/canvas-connections";
+import { useCanvasConnectionFlow } from "@/lib/canvas/canvas-snap-settings";
 import { CanvasFrameNode } from "@/components/canvas/canvas-frame-node";
 import { CanvasNode } from "@/components/canvas/canvas-node";
 import type { CanvasReferencePickState } from "@/components/canvas/canvas-reference-picker";
@@ -317,6 +318,7 @@ const BatchConnectionTails = memo(function BatchConnectionTails(props: CanvasPro
 function BatchConnectionTail({ item, top, scroll, fromScrollTop, fromBatchScroll, active }: { item: CanvasDisplayConnection; top: number; scroll?: BatchScroll; fromScrollTop: number; fromBatchScroll?: BatchScroll; active: boolean }) {
     const { t } = useTranslation();
     const theme = canvasThemes[useActiveTheme()];
+    const connectionFlow = useCanvasConnectionFlow();
     const from = useCanvasVisualNode(item.from);
     const to = useCanvasVisualNode(item.to);
     const cell = batchCellAnchor(to, item.connection.toHandleId, scroll);
@@ -325,6 +327,19 @@ function BatchConnectionTail({ item, top, scroll, fromScrollTop, fromBatchScroll
     return (
         <g>
             <path d={path.pathD} fill="none" stroke={theme.connection.stroke} strokeWidth={CANVAS_CONNECTION_STROKE_WIDTH} strokeOpacity={0.8} vectorEffect="non-scaling-stroke" />
+            {connectionFlow && !active ? (
+                <path
+                    className="canvas-connection-flow"
+                    d={path.pathD}
+                    fill="none"
+                    stroke={theme.connection.stroke}
+                    strokeWidth={CANVAS_CONNECTION_STROKE_WIDTH}
+                    strokeOpacity={0.55}
+                    strokeDasharray="2 20"
+                    strokeLinecap="round"
+                    vectorEffect="non-scaling-stroke"
+                />
+            ) : null}
             {active ? <CanvasConnectionBeam pathD={path.pathD} color={theme.connection.beam} /> : null}
             <circle cx={cell.x} cy={cell.y} r={3} fill={theme.connection.beam} fillOpacity={active ? 1 : 0.65} />
             {active && cell.clipped ? (

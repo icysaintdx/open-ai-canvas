@@ -308,7 +308,7 @@ export default function SupplyPage() {
     return (
         <AdminPageFrame
             title="供给与能力"
-            description="OHLao 只读同步上游余额/倍率/健康，影策按区域与请求参数选择线路。"
+            description="只读连接你已部署的 OHLao 拉取渠道余额/倍率/健康，给 ISaint 的参数级路由打分；不会改中转站配置。画布不单独部署 OHLao。"
             actions={
                 <div className="supply-actions">
                     <Input className="supply-url" placeholder="OHLao 地址，如 http://127.0.0.1:8090" value={baseUrl} onChange={(event) => setBaseUrl(event.target.value)} />
@@ -408,7 +408,7 @@ export default function SupplyPage() {
                         <AlertTriangle className="size-5" />
                         <div>
                             <strong>还没有上游供给快照</strong>
-                            <p>填 OHLao 地址和 Token 后点“同步供给”。影策只读拉取，不会改 OHLao 的账号、倍率或调度。</p>
+                            <p>填 OHLao 地址和 Token 后点“同步供给”。可填现有 sub.isaint.cc/ops 同源实例；ISaint 只读拉取，不会改 OHLao 的账号、倍率或调度。</p>
                         </div>
                     </div>
                 ) : null}

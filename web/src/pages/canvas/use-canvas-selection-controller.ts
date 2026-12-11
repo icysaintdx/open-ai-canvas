@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type Dispatch, type MouseEven
 
 import { applyCanvasNodeDragPreview, applyCanvasNodeSelectionPreview, applyCanvasSelectionPreview } from "@/lib/canvas/canvas-live-viewport";
 import { calculateNodeAlignment, createNodeAlignmentContext, sameStringSet, type NodeAlignmentContext } from "@/lib/canvas/canvas-project-domain";
+import { DEFAULT_CANVAS_SNAP_SETTINGS, readCanvasSnapSettings } from "@/lib/canvas/canvas-snap-settings";
 import { applyFrameDrop, buildCanvasFrameDropIndex, findFrameDropTargetFromIndex, getFrameChildIds, isFrameNode } from "@/lib/canvas/canvas-frame";
 import {
     applyCanvasSelectionStrategy,
@@ -87,6 +88,7 @@ export function useCanvasSelectionController({
     const dragFrameRef = useRef<number | null>(null);
     const pendingNodeDragRef = useRef<Position>({ x: 0, y: 0 });
     const alignmentContextRef = useRef<NodeAlignmentContext | null>(null);
+    const snapSettingsRef = useRef(DEFAULT_CANVAS_SNAP_SETTINGS);
     const lastFrameDropCheckRef = useRef(0);
     const selectionFrameRef = useRef<number | null>(null);
     const selectionBoundsElementRef = useRef<HTMLDivElement>(null);
@@ -241,6 +243,7 @@ export function useCanvasSelectionController({
             historyPausedRef.current = true;
             nodeDraggingRef.current = true;
             pendingNodeDragRef.current = { x: 0, y: 0 };
+            snapSettingsRef.current = readCanvasSnapSettings();
             alignmentContextRef.current = createNodeAlignmentContext(currentNodes, initialSelectedNodes);
             lastFrameDropCheckRef.current = 0;
             setIsNodeDragging(true);
@@ -266,7 +269,7 @@ export function useCanvasSelectionController({
             const rawOffset = { x: world.x - dragRef.current.startWorld.x, y: world.y - dragRef.current.startWorld.y };
             const initialPositions = dragRef.current.initialSelectedNodes;
             const initialById = new Map(initialPositions.map((item) => [item.id, item]));
-            const { x: dx, y: dy } = calculateNodeAlignment(alignmentContextRef.current, rawOffset, 7 / currentViewport.k).offset;
+            const { x: dx, y: dy } = calculateNodeAlignment(alignmentContextRef.current, rawOffset, snapSettingsRef.current.objects ? 7 / currentViewport.k : -1, snapSettingsRef.current.grid ? snapSettingsRef.current.gridSize : 0).offset;
 
             historyPausedRef.current = false;
             nodeDraggingRef.current = false;
@@ -319,7 +322,7 @@ export function useCanvasSelectionController({
             if (!dragRef.current.hasMoved) return;
             if (dragFrameRef.current) return;
             dragFrameRef.current = requestAnimationFrame(() => {
-                const aligned = calculateNodeAlignment(alignmentContextRef.current, pendingNodeDragRef.current, 7 / viewportRef.current.k);
+                const aligned = calculateNodeAlignment(alignmentContextRef.current, pendingNodeDragRef.current, snapSettingsRef.current.objects ? 7 / viewportRef.current.k : -1, snapSettingsRef.current.grid ? snapSettingsRef.current.gridSize : 0);
                 const latest = aligned.offset;
                 const now = performance.now();
                 if (now - lastFrameDropCheckRef.current >= 100) {

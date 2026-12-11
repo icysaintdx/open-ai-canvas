@@ -12,6 +12,7 @@ const MINIMAP_HEIGHT = 160;
 
 type MinimapProps = {
     nodes: CanvasNodeData[];
+    selectedNodeIds?: ReadonlySet<string>;
     viewport: ViewportTransform;
     viewportSize: { width: number; height: number };
     canvasContainerRef?: RefObject<HTMLDivElement | null>;
@@ -19,7 +20,7 @@ type MinimapProps = {
     onViewportChange: (viewport: ViewportTransform) => void;
 };
 
-export function Minimap({ nodes, viewport, viewportSize, canvasContainerRef, onViewportPreviewChange, onViewportChange }: MinimapProps) {
+export function Minimap({ nodes, selectedNodeIds, viewport, viewportSize, canvasContainerRef, onViewportPreviewChange, onViewportChange }: MinimapProps) {
     const theme = canvasThemes[useActiveTheme()];
     const containerRef = useRef<HTMLDivElement>(null);
     const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -30,21 +31,28 @@ export function Minimap({ nodes, viewport, viewportSize, canvasContainerRef, onV
     const height = MINIMAP_HEIGHT;
     const displayNodes = useMemo(() => visibleCanvasMinimapNodes(nodes), [nodes]);
     const { worldBounds, scale, offset } = useMemo(() => {
-        if (!displayNodes.length) return { worldBounds: { x: -500, y: -500, w: 1000, h: 1000 }, scale: 0.16, offset: { x: 40, y: 0 } };
-        let minX = Infinity;
-        let minY = Infinity;
-        let maxX = -Infinity;
-        let maxY = -Infinity;
-        displayNodes.forEach((node) => {
-            minX = Math.min(minX, node.position.x);
-            minY = Math.min(minY, node.position.y);
-            maxX = Math.max(maxX, node.position.x + node.width);
-            maxY = Math.max(maxY, node.position.y + node.height);
-        });
-        minX -= 500;
-        minY -= 500;
-        maxX += 500;
-        maxY += 500;
+        const viewportX = -viewport.x / viewport.k;
+        const viewportY = -viewport.y / viewport.k;
+        const viewportWidth = viewportSize.width / viewport.k;
+        const viewportHeight = viewportSize.height / viewport.k;
+        // 视野也纳入小地图范围：平移得越远，小地图自动缩小，始终同时看到内容与当前视口。
+        let minX = viewportX;
+        let minY = viewportY;
+        let maxX = viewportX + viewportWidth;
+        let maxY = viewportY + viewportHeight;
+        if (displayNodes.length) {
+            displayNodes.forEach((node) => {
+                minX = Math.min(minX, node.position.x);
+                minY = Math.min(minY, node.position.y);
+                maxX = Math.max(maxX, node.position.x + node.width);
+                maxY = Math.max(maxY, node.position.y + node.height);
+            });
+        } else {
+            minX -= 500;
+            minY -= 500;
+            maxX += 500;
+            maxY += 500;
+        }
         const boundsWidth = Math.max(maxX - minX, 1);
         const boundsHeight = Math.max(maxY - minY, 1);
         const nextScale = Math.min(width / boundsWidth, height / boundsHeight);
@@ -53,7 +61,7 @@ export function Minimap({ nodes, viewport, viewportSize, canvasContainerRef, onV
             scale: nextScale,
             offset: { x: (width - boundsWidth * nextScale) / 2, y: (height - boundsHeight * nextScale) / 2 },
         };
-    }, [displayNodes, height, width]);
+    }, [displayNodes, height, viewport.k, viewport.x, viewport.y, viewportSize.height, viewportSize.width, width]);
     const toMinimap = useCallback((worldX: number, worldY: number) => ({ x: (worldX - worldBounds.x) * scale + offset.x, y: (worldY - worldBounds.y) * scale + offset.y }), [offset.x, offset.y, scale, worldBounds.x, worldBounds.y]);
     const toWorld = useCallback((minimapX: number, minimapY: number) => ({ x: (minimapX - offset.x) / scale + worldBounds.x, y: (minimapY - offset.y) / scale + worldBounds.y }), [offset.x, offset.y, scale, worldBounds.x, worldBounds.y]);
     const viewportRect = useMemo(() => {
@@ -65,12 +73,12 @@ export function Minimap({ nodes, viewport, viewportSize, canvasContainerRef, onV
     }, [toMinimap, viewport.k, viewport.x, viewport.y, viewportSize.height, viewportSize.width]);
     const updateViewportRect = useCallback((nextViewport: ViewportTransform) => {
         liveViewportRef.current = nextViewport;
-        drawMinimap(canvasRef.current, displayNodes, toMinimap, nextViewport, viewportSize, theme);
-    }, [displayNodes, theme, toMinimap, viewportSize]);
+        drawMinimap(canvasRef.current, displayNodes, toMinimap, nextViewport, viewportSize, theme, selectedNodeIds);
+    }, [displayNodes, selectedNodeIds, theme, toMinimap, viewportSize]);
 
     useEffect(() => {
-        drawMinimap(canvasRef.current, displayNodes, toMinimap, viewport, viewportSize, theme);
-    }, [displayNodes, theme, toMinimap, viewport, viewportSize]);
+        drawMinimap(canvasRef.current, displayNodes, toMinimap, viewport, viewportSize, theme, selectedNodeIds);
+    }, [displayNodes, selectedNodeIds, theme, toMinimap, viewport, viewportSize]);
     useEffect(() => updateViewportRect(viewport), [updateViewportRect, viewport]);
     useEffect(() => {
         const canvasContainer = canvasContainerRef?.current;
@@ -118,7 +126,7 @@ export function Minimap({ nodes, viewport, viewportSize, canvasContainerRef, onV
     );
 }
 
-function drawMinimap(canvas: HTMLCanvasElement | null, nodes: CanvasNodeData[], toMinimap: (x: number, y: number) => { x: number; y: number }, viewport: ViewportTransform, viewportSize: { width: number; height: number }, theme: (typeof canvasThemes)[keyof typeof canvasThemes]) {
+function drawMinimap(canvas: HTMLCanvasElement | null, nodes: CanvasNodeData[], toMinimap: (x: number, y: number) => { x: number; y: number }, viewport: ViewportTransform, viewportSize: { width: number; height: number }, theme: (typeof canvasThemes)[keyof typeof canvasThemes], selectedNodeIds?: ReadonlySet<string>) {
     if (!canvas) return;
     const context = canvas.getContext("2d");
     if (!context) return;
@@ -126,16 +134,17 @@ function drawMinimap(canvas: HTMLCanvasElement | null, nodes: CanvasNodeData[], 
     for (const node of nodes) {
         const pos = toMinimap(node.position.x, node.position.y);
         const frame = isFrameNode(node);
+        const selected = selectedNodeIds?.has(node.id) || false;
         const color = node.type === CanvasNodeType.Image ? "#10b981" : node.type === CanvasNodeType.Video ? "#f97316" : node.type === CanvasNodeType.Audio ? "#a855f7" : node.type === CanvasNodeType.Config ? "#60a5fa" : node.type === CanvasNodeType.Skill ? "#818cf8" : frame ? theme.frame.stroke : theme.node.muted;
         const p2 = toMinimap(node.position.x + node.width, node.position.y + node.height);
         const rectWidth = Math.max(p2.x - pos.x, 2);
         const rectHeight = Math.max(p2.y - pos.y, 2);
-        context.globalAlpha = frame ? 0.95 : 0.8;
+        context.globalAlpha = selected ? 1 : frame ? 0.95 : 0.8;
         context.fillStyle = frame && !node.metadata?.frame?.collapsed ? "transparent" : color;
-        context.strokeStyle = color;
-        context.lineWidth = frame ? 1 : 0;
+        context.strokeStyle = selected ? theme.node.activeStroke : color;
+        context.lineWidth = selected ? 1.5 : frame ? 1 : 0;
         if (context.fillStyle !== "transparent") context.fillRect(pos.x, pos.y, rectWidth, rectHeight);
-        if (frame) context.strokeRect(pos.x, pos.y, rectWidth, rectHeight);
+        if (frame || selected) context.strokeRect(pos.x, pos.y, rectWidth, rectHeight);
     }
     const vx = -viewport.x / viewport.k;
     const vy = -viewport.y / viewport.k;

@@ -133,9 +133,9 @@ export const CANVAS_SHORTCUTS: CanvasShortcutItem[] = [
         id: "box-select-tool",
         category: "selection",
         title: "使用区域选择工具",
-        description: "底部工具栏的胶囊开关切到区域选择后，空白处拖动可连续框选",
-        keys: [["区域选择", "拖动"]],
-        keywords: ["工具栏", "多选", "selection"],
+        description: "按 V 切到区域选择，空白处拖动可连续框选；按 H 切回抓手平移",
+        keys: [["V"], ["H"]],
+        keywords: ["工具栏", "多选", "selection", "光标", "抓手"],
     },
     {
         id: "add-selection",
