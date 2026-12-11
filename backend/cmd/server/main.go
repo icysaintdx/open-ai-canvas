@@ -74,6 +74,9 @@ func run(ctx context.Context) error {
 	}
 
 	repo := repository.New(db)
+	if err := repo.RecoverInterruptedWorkflowRuns(time.Now()); err != nil {
+		slog.Warn("workflow recovery skipped after error", "error", err)
+	}
 	addr := env("CANVAS_BACKEND_ADDR", ":8080")
 	svc := service.New(repo, dataDir)
 	if updaterToken := strings.TrimSpace(os.Getenv("CANVAS_UPDATER_TOKEN")); updaterToken != "" {
