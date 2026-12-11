@@ -3,7 +3,7 @@ import { App, Button, Input, Modal, Tag } from "antd";
 import { AntTooltip as Tooltip } from "@/components/ui/base/tooltip/ant-tooltip";
 import { CanvasAnchoredDropdown as Dropdown } from "./canvas-anchored-dropdown";
 import type { MenuProps } from "antd";
-import { Camera, Check, ChevronDown, ChevronRight, Ellipsis, Palette, Plus, SlidersHorizontal, Wrench } from "lucide-react";
+import { Boxes, Camera, Check, ChevronDown, ChevronRight, Ellipsis, Palette, Plus, SlidersHorizontal, Wrench } from "lucide-react";
 
 import { canvasDockStyle } from "@/lib/canvas/canvas-aceternity-style";
 import { avoidCanvasNodePanels, canvasNodePanelBounds, canvasOverlayBounds, canvasToolbarLayoutLevel, observeCanvasOverlayBounds, subscribeCanvasNodePanelBounds } from "@/lib/canvas/canvas-overlay-layout";
@@ -26,6 +26,7 @@ import { CanvasGridSplitPicker } from "./canvas-grid-split-picker";
 import { CanvasNineGridPicker } from "./canvas-nine-grid-picker";
 import { CanvasToolMenuOption, CanvasToolMenuSurface } from "./canvas-tool-menu";
 import { useCanvasNodeResizeMotion } from "./canvas-node-resize-motion";
+import { MediaOpsToolbox } from "@/extensions/mediaops/media-toolbox";
 
 type CanvasNodeToolbarProps = {
     node: CanvasNodeData | null;
@@ -163,6 +164,7 @@ export function CanvasNodeToolbar({
     workspaceMode = "professional",
 }: CanvasNodeToolbarProps) {
     const [openMenuId, setOpenMenuId] = useState<string | null>(null);
+    const [mediaToolboxOpen, setMediaToolboxOpen] = useState(false);
     const [containerWidth, setContainerWidth] = useState(1000);
     const [layoutLevel, setLayoutLevel] = useState(0);
     const measuredToolbarWidths = useRef<number[]>([0, 0, 0]);
@@ -177,6 +179,7 @@ export function CanvasNodeToolbar({
 
     useEffect(() => {
         setOpenMenuId(null);
+        setMediaToolboxOpen(false);
     }, [node?.id]);
 
     useEffect(() => {
@@ -313,6 +316,22 @@ export function CanvasNodeToolbar({
         onCopyPrompt: copyImagePrompt,
         onReversePrompt,
     });
+    // 扩展包入口：只加一个菜单项，具体操作在 extensions/mediaops 内，不把媒体逻辑写回画布核心。
+    const mediaOpsTool: ToolbarTool | null = isImage || isVideo
+        ? {
+              id: "mediaops",
+              label: "媒体工具箱",
+              section: "客户端处理",
+              description: "压缩、缩放、截取、转 GIF、提取音频，全部在浏览器用 FFmpeg.wasm 执行",
+              icon: <Boxes className="size-3.5" />,
+              group: "more",
+              order: 90,
+              onClick: () => {
+                  onKeep(node.id);
+                  setMediaToolboxOpen(true);
+              },
+          }
+        : null;
 
     // 构建 ToolContext——供注册表解析工具
     const nodeHoverHandlers = {
@@ -398,7 +417,7 @@ export function CanvasNodeToolbar({
             onClick: () => tool.run(nodeHoverCtx),
         };
     });
-    const allTools: ToolbarTool[] = hasImage && !simpleMode ? [...registryToolbarTools, ...imageTools] : registryToolbarTools;
+    const allTools: ToolbarTool[] = hasImage && !simpleMode ? [...registryToolbarTools, ...imageTools, ...(mediaOpsTool ? [mediaOpsTool] : [])] : [...registryToolbarTools, ...(mediaOpsTool ? [mediaOpsTool] : [])];
     const compact = layoutLevel >= 1;
     const narrow = layoutLevel >= 2;
     const inGroup = (group: NodeToolbarGroup) => allTools.filter((tool) => tool.group === group).sort(compareToolbarTools);
@@ -476,6 +495,7 @@ export function CanvasNodeToolbar({
                     <NodeDockMenuButton mediaMenu={isImage || isVideo} menuId="more" label="更多" icon={<Ellipsis className="size-3.5" />} tools={moreTools} openMenuId={openMenuId} onOpenChange={handleMenuOpenChange} placement="topRight" iconOnly />
                 ) : null}
             </div>
+            <MediaOpsToolbox node={node} open={mediaToolboxOpen} onClose={() => setMediaToolboxOpen(false)} />
         </div>
     );
 }

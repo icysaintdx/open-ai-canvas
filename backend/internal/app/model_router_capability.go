@@ -31,6 +31,7 @@ type CapabilitySpec struct {
 	ImageParameters []protocol.ImageParameter   `json:"imageParameters"`
 	Version         int                         `json:"version"`
 	Capability      string                      `json:"capability"`
+	Region          string                      `json:"region,omitempty"`
 	Operations      []string                    `json:"operations,omitempty"`
 	Inputs          map[string]InputConstraint  `json:"inputs,omitempty"`
 	Options         map[string]OptionConstraint `json:"options,omitempty"`
@@ -52,6 +53,7 @@ type OptionConstraint struct {
 type ModelRequestIntent struct {
 	Capability string         `json:"capability"`
 	Operation  string         `json:"operation,omitempty"`
+	Region     string         `json:"region,omitempty"`
 	Inputs     map[string]int `json:"inputs,omitempty"`
 	Options    map[string]any `json:"options,omitempty"`
 	// ReferenceVideoDurationsMs 仅用于报价：按顺序给出参考视频时长，长度须等于 inputs.video。
@@ -78,6 +80,10 @@ func ModelRequestIntentFromTaskInput(input map[string]any, taskType string, oper
 	if options, ok := input["capabilityOptions"].(map[string]any); ok {
 		explicitOptions = true
 		for key, value := range options {
+			if strings.EqualFold(strings.TrimSpace(key), "region") {
+				intent.Region = normalizeCapabilityValue(fmt.Sprint(value))
+				continue
+			}
 			name := canonicalModelOptionName(capability, key)
 			// auto/any 表示调用方不指定质量或图片分辨率；不能把它当作模型必须声明的
 			// 枚举值，否则未列出 auto 的模型会被错误判定为参数不支持。
@@ -106,12 +112,20 @@ func ModelRequestIntentFromTaskInput(input map[string]any, taskType string, oper
 			switch key {
 			case "channelId", "apiFormat", "interfaceType", "baseUrl", "apiKey", "secretKey", "headers", "model", "capabilityConfig":
 				continue
+			case "region":
+				intent.Region = normalizeCapabilityValue(fmt.Sprint(value))
+				continue
 			default:
 				canonical := canonicalCapabilityOptionName(key)
 				if isCapabilityOptionFor(capability, canonical) && value != nil && strings.TrimSpace(fmt.Sprint(value)) != "" {
 					intent.Options[canonical] = normalizeModelRequestOption(canonical, value)
 				}
 			}
+		}
+	}
+	if intent.Region == "" {
+		if raw, ok := input["region"]; ok && raw != nil {
+			intent.Region = normalizeCapabilityValue(fmt.Sprint(raw))
 		}
 	}
 	return intent
@@ -180,6 +194,7 @@ type cachedLogicalRoute struct {
 	Route          model.LogicalModelRoute
 	CapabilitySpec CapabilitySpec
 	ChannelModel   model.ChannelModel
+	Channel        model.ModelChannel
 }
 
 type routeCatalogSnapshot struct {
@@ -220,6 +235,7 @@ func ValidateCapabilitySpec(spec CapabilitySpec) error {
 
 func NormalizeCapabilitySpec(spec CapabilitySpec) (CapabilitySpec, error) {
 	spec.Capability = normalizeCapability(spec.Capability)
+	spec.Region = normalizeCapabilityValue(spec.Region)
 	if spec.Version != 1 {
 		return spec, BadAuthRequest("能力配置 version 必须为 1")
 	}
@@ -350,6 +366,9 @@ func MatchCapability(spec CapabilitySpec, intent ModelRequestIntent) CapabilityM
 	}
 	if normalizeCapability(intent.Capability) != normalizeCapability(spec.Capability) {
 		addIssue("capability", "capability", "能力类型不匹配")
+	}
+	if spec.Region != "" && intent.Region != "" && !strings.EqualFold(spec.Region, intent.Region) {
+		addIssue("region", "region", "线路区域不匹配，需要 "+spec.Region, spec.Region)
 	}
 	if operation := normalizeCapabilityValue(intent.Operation); operation != "" {
 		if operation == ImageOperationLayeredGeneration && !containsNormalized(spec.Operations, operation) {

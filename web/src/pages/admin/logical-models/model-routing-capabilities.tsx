@@ -86,12 +86,14 @@ function imageSizeOptionValues(values: string[], allowCustom: boolean) {
 export function capabilitySpecFromChannelModel(item?: ChannelModel): CapabilitySpec | null {
     if (!item?.capability) return null;
     const capability = item.capability;
+    const region = item.capabilityConfig?.region?.trim() || undefined;
     if (capability === "text") {
         const text = item.capabilityConfig?.text;
         if (!text) return null;
         return {
             version: 1,
             capability,
+            region,
             inputs: compactInputs({
                 image: { min: 0, max: text.references.maxImages },
                 video: { min: 0, max: text.references.maxVideos },
@@ -106,6 +108,7 @@ export function capabilitySpecFromChannelModel(item?: ChannelModel): CapabilityS
             return {
                 version: 1,
                 capability,
+                region,
                 inputs: compactInputs({ image: { min: 0, max: image.references.maxImages }, mask: { min: 0, max: image.references.maskSupported ? 1 : 0 } }),
                 imageParameters: image.parameters.map(({ binding: _binding, models: _models, encoding: _encoding, ...p }) => p),
                 options: imageParameterConstraints(image.parameters),
@@ -114,6 +117,7 @@ export function capabilitySpecFromChannelModel(item?: ChannelModel): CapabilityS
         return {
             version: 1,
             capability,
+            region,
             inputs: compactInputs({
                 image: { min: 0, max: image.references.maxImages },
                 mask: { min: 0, max: image.references.maskSupported ? 1 : 0 },
@@ -134,6 +138,7 @@ export function capabilitySpecFromChannelModel(item?: ChannelModel): CapabilityS
         return {
             version: 1,
             capability,
+            region,
             operations: video.operations,
             inputs: compactInputs({
                 image: { min: video.references.minImages, max: video.references.maxImages },
@@ -493,6 +498,7 @@ export function CapabilityRequestEditor({
 
 export function CapabilitySummary({ spec }: { spec: CapabilitySpec }) {
     const labels: string[] = [];
+    if (spec.region) labels.push(`区域 ${spec.region}`);
     for (const definition of inputDefinitions[spec.capability]) {
         const input = spec.inputs?.[definition.name];
         if (input) {

@@ -25,6 +25,8 @@ export type ModelRequirements = {
     videoOperation?: string;
     videoSeconds?: string;
     imageSize?: string;
+    /** 需要锁定的上游区域；空表示不限制。 */
+    region?: string;
     options?: Record<string, unknown>;
 };
 
@@ -250,6 +252,7 @@ export function modelRequestOptions(config: AiConfig, capability: ModelCapabilit
 
 function logicalModelCompatibilityError(spec: NonNullable<NonNullable<AiConfig["channels"][number]["modelCosts"]>[number]["logicalCapabilitySpec"]>, requirements: ModelRequirements, visualInputCount: number) {
     if (requirements.capability && spec.capability !== requirements.capability) return "不支持当前生成类型";
+    if (requirements.region && spec.region && spec.region !== requirements.region) return `仅支持 ${spec.region} 区域`;
     const input = requirements.input;
     const counts: Record<string, number> = {
         text: 0,

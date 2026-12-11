@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -105,12 +106,14 @@ type AdminLogicalRoute struct {
 	ChannelID             string `json:"channelId"`
 	ChannelModelKey       string `json:"channelModelKey"`
 	ChannelModelName      string `json:"channelModelName"`
+	ProviderModelKey      string `json:"providerModelKey"`
 	Enabled               bool   `json:"enabled"`
 	Priority              int    `json:"priority"`
 	Weight                int    `json:"weight"`
 	Available             bool   `json:"available"`
 	structurallyAvailable bool
-	CapabilitySpec        CapabilitySpec `json:"capabilitySpec"`
+	CapabilitySpec        CapabilitySpec     `json:"capabilitySpec"`
+	Supplier              SupplierRouteSignal `json:"supplier"`
 }
 
 type AdminLogicalModel struct {
@@ -134,6 +137,7 @@ type RouteSimulationCandidate struct {
 	Matched          bool     `json:"matched"`
 	Blocked          bool     `json:"blocked"`
 	InPool           bool     `json:"inPool"`
+	Supplier         SupplierRouteSignal `json:"supplier"`
 	Reasons          []string `json:"reasons,omitempty"`
 }
 
@@ -217,13 +221,14 @@ func (s *Service) buildAdminLogicalModel(item model.LogicalModel, graph *reposit
 			return nil, specErr
 		}
 		_, channelOK = systemChannelByID[channelModel.ChannelID]
+		channel := systemChannelByID[channelModel.ChannelID]
 		structurallyAvailable := route.Enabled && route.Weight > 0 && channelModel.Enabled && channelOK
 		if structurallyAvailable {
-			projectionRoutes = append(projectionRoutes, cachedLogicalRoute{Route: route, CapabilitySpec: capabilitySpec, ChannelModel: channelModel})
+			projectionRoutes = append(projectionRoutes, cachedLogicalRoute{Route: route, CapabilitySpec: capabilitySpec, ChannelModel: channelModel, Channel: channel})
 		}
 		billingAvailable := item.PricePolicy != "unified" || item.BillingMode != "token" || supportsTokenBilling(item.Capability, channelModel.Protocol)
 		available := structurallyAvailable && billingAvailable && (item.PricePolicy != "channel" || channelModel.PriceConfigured)
-		admin.Routes = append(admin.Routes, AdminLogicalRoute{ID: route.ID, ChannelModelID: channelModel.ID, ChannelID: channelModel.ChannelID, ChannelModelKey: channelModel.ModelKey, ChannelModelName: channelModel.DisplayName, Enabled: route.Enabled, Priority: route.Priority, Weight: route.Weight, Available: available, structurallyAvailable: structurallyAvailable, CapabilitySpec: capabilitySpec})
+		admin.Routes = append(admin.Routes, AdminLogicalRoute{ID: route.ID, ChannelModelID: channelModel.ID, ChannelID: channelModel.ChannelID, ChannelModelKey: channelModel.ModelKey, ChannelModelName: channelModel.DisplayName, ProviderModelKey: channelModel.ProviderModelKey, Enabled: route.Enabled, Priority: route.Priority, Weight: route.Weight, Available: available, structurallyAvailable: structurallyAvailable, CapabilitySpec: capabilitySpec, Supplier: s.SupplierRouteScore(context.Background(), channel, channelModel.ProviderModelKey)})
 	}
 	routeSpecs := make([]CapabilitySpec, 0, len(admin.Routes))
 	for _, route := range admin.Routes {

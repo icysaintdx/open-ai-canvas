@@ -1,0 +1,61 @@
+package repository
+
+import (
+	"time"
+
+	"gorm.io/gorm"
+
+	"yingce/backend/internal/model"
+)
+
+// CreateSupplierSnapshot 持久化一次上游供给快照。
+func (r *Repository) CreateSupplierSnapshot(snapshot *model.SupplierSnapshot) error {
+	return r.db.Create(snapshot).Error
+}
+
+// LatestSupplierSnapshot 读取最新一次供给侧快照；没有记录时返回 gorm.ErrRecordNotFound。
+func (r *Repository) LatestSupplierSnapshot(source string) (*model.SupplierSnapshot, error) {
+	var snapshot model.SupplierSnapshot
+	query := r.db.Order("captured_at DESC, created_at DESC")
+	if source != "" {
+		query = query.Where("source = ?", source)
+	}
+	if err := query.First(&snapshot).Error; err != nil {
+		if err == gorm.ErrRecordNotFound {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return &snapshot, nil
+}
+
+func (r *Repository) ListSupplierSnapshots(source string, limit int) ([]model.SupplierSnapshot, error) {
+	if limit <= 0 || limit > 100 {
+		limit = 20
+	}
+	var snapshots []model.SupplierSnapshot
+	query := r.db.Order("captured_at DESC, created_at DESC").Limit(limit)
+	if source != "" {
+		query = query.Where("source = ?", source)
+	}
+	return snapshots, query.Find(&snapshots).Error
+}
+
+func (r *Repository) IdempotencyRecord(fingerprint string) (*model.IdempotencyRecord, error) {
+	var record model.IdempotencyRecord
+	if err := r.db.Where("fingerprint = ?", fingerprint).First(&record).Error; err != nil {
+		if err == gorm.ErrRecordNotFound {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return &record, nil
+}
+
+func (r *Repository) SaveIdempotencyRecord(record *model.IdempotencyRecord) error {
+	return r.db.Save(record).Error
+}
+
+func (r *Repository) DeleteExpiredIdempotencyRecords(now time.Time) error {
+	return r.db.Where("expires_at < ?", now).Delete(&model.IdempotencyRecord{}).Error
+}

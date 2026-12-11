@@ -14,6 +14,7 @@ import {
     Crown,
     Database,
     FileClock,
+    Gauge,
     Gift,
     HardDrive,
     Home,
@@ -122,6 +123,7 @@ const adminNavigation: AdminNavigationGroup[] = [
             { path: "/admin/channels", keywords: "渠道 模型 API Key 密钥 上游 定价 协议", label: "渠道与模型", shortLabel: "渠道", icon: <RadioTower className="size-4" /> },
             { path: "/admin/request-protocols", keywords: "请求协议 接口 供应商 映射 声明式 插件 版本", label: "请求协议", shortLabel: "协议", icon: <PlugZap className="size-4" /> },
             { path: "/admin/models", keywords: "前台模型 逻辑模型 能力", label: "前台模型", shortLabel: "模型", icon: <Layers3 className="size-4" />, requireFeature: "frontendModelsEnabled" },
+            { path: "/admin/supply", keywords: "供给 OHLao 余额 倍率 健康 能力矩阵 参数 区域 路由", label: "供给与能力", shortLabel: "供给", icon: <Gauge className="size-4" /> },
         ],
     },
     {
@@ -129,6 +131,7 @@ const adminNavigation: AdminNavigationGroup[] = [
         label: "创作与扩展",
         items: [
             { path: "/admin/workbench-tools", keywords: "工作台 工具 首页", label: "工作台工具", shortLabel: "工具", icon: <Shapes className="size-4" /> },
+            { path: "/admin/workflows", keywords: "自动化 工作流 流水线 文本 串联 workflow", label: "自动化工作流", shortLabel: "工作流", icon: <InfinityIcon className="size-4" /> },
             { path: "/admin/prompt-templates", keywords: "提示词 模板 分镜 prompt", label: "提示词模板", shortLabel: "模板", icon: <MessageSquareText className="size-4" /> },
             { path: "/admin/pose-library", keywords: "姿势 动作 pose", label: "姿势库", shortLabel: "姿势", icon: <PersonStanding className="size-4" /> },
             { path: "/admin/settings/drawing-engine", keywords: "绘图 画板 引擎", label: "绘图工具", shortLabel: "绘图", icon: <Paintbrush className="size-4" /> },

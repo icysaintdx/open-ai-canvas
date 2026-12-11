@@ -426,6 +426,9 @@ export function ChannelModelEditor({
                                                     ]}
                                                 />
                                             </Form.Item>
+                                            <Form.Item name={["capabilityConfig", "region"]} label="上游区域" tooltip="例如 cn、global。留空表示不限制；填写后，路由只会匹配同区域或未标记区域的请求。">
+                                                <Input allowClear placeholder="cn / global，留空不限制" />
+                                            </Form.Item>
                                             <Form.Item className="admin-model-protocol-field" name="protocol" label="调用协议" rules={[{ validator: async (_, value) => validateChannelModelProtocol(form.getFieldValue("capability"), value, protocols) }]}>
                                                 <ModelProtocolBrowser disabled={busy} capability={modelCapability} protocols={protocols} loading={protocolLoading} error={protocolError} />
                                             </Form.Item>

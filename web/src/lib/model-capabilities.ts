@@ -38,6 +38,8 @@ export {
 export type ModelCapabilityConfig = {
     mediaTransport?: import("./media-transport").ReferenceMediaTransport;
     version: number;
+    /** 上游区域标记，例如 cn / global；空表示不限制。 */
+    region?: string;
     text?: TextCapabilityConfig;
     image?: ImageCapabilityConfig;
     video?: VideoCapabilityConfig;

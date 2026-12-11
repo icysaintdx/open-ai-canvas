@@ -12,6 +12,7 @@ import (
 func RegisterCanvasAPI(api *gin.RouterGroup, svc *service.Service) {
 	// 必须先于所有业务路由挂载；Gin 只把中间件应用到之后注册的路由。
 	api.Use(StorageReadOnlyGuard(svc))
+	api.Use(IdempotencyMiddleware(svc))
 	RegisterOpenAPIRoutes(api)
 	RegisterAuthRoutes(api, svc)
 	RegisterAppearanceRoutes(api, svc)
@@ -45,6 +46,7 @@ func RegisterCanvasAPI(api *gin.RouterGroup, svc *service.Service) {
 	RegisterSystemProxyRoutes(api, svc)
 	RegisterCustomRelayRoutes(api, svc)
 	RegisterTaskRoutes(api, svc)
+	RegisterWorkflowRoutes(api, svc)
 	RegisterWorkbenchRoutes(api, svc)
 	RegisterEcommerceRoutes(api, svc)
 	RegisterEcommerceAgentRoutes(api, svc)

@@ -81,6 +81,9 @@ type Service struct {
 	geminiCacheLocks         map[string]*geminiCacheKeyLock
 	routeCatalogRetryAt      time.Time
 	routeCatalogRefreshError error
+	supplierSnapshotMu       sync.Mutex
+	supplierSnapshot         *SupplierSnapshot
+	supplierSnapshotAt       time.Time
 	skills                   *skills.Service
 	tools                    *tools.Service
 	prompts                  *prompts.Service

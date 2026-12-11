@@ -137,8 +137,10 @@ func (s *Service) loadRouteCatalog() (*routeCatalogSnapshot, error) {
 		return nil, err
 	}
 	enabledSystemChannels := make(map[string]bool, len(systemChannels))
+	channelByID := make(map[string]model.ModelChannel, len(systemChannels))
 	for _, channel := range systemChannels {
 		enabledSystemChannels[channel.ID] = true
+		channelByID[channel.ID] = channel
 	}
 	for _, item := range items {
 		graph := graphs[item.ID]
@@ -172,7 +174,7 @@ func (s *Service) loadRouteCatalog() (*routeCatalogSnapshot, error) {
 				log.Printf("logical route omitted from catalog route_id=%s channel_model_id=%s: invalid capability: %v", route.ID, channelModel.ID, specErr)
 				continue
 			}
-			cached.Routes = append(cached.Routes, cachedLogicalRoute{Route: route, CapabilitySpec: capabilitySpec, ChannelModel: channelModel})
+			cached.Routes = append(cached.Routes, cachedLogicalRoute{Route: route, CapabilitySpec: capabilitySpec, ChannelModel: channelModel, Channel: channelByID[channelModel.ChannelID]})
 		}
 		productSpec = capabilitySpecWithRoutePresets(productSpec, enabledLogicalRouteSpecs(cached.Routes))
 		defaults, defaultsErr := decodeLogicalDefaults(graph.Revision.DefaultOptionsJSON, productSpec)
@@ -228,7 +230,7 @@ func (s *Service) resolveLogicalModel(access *userGroupAccess, logicalModelID st
 	if len(eligible) == 0 {
 		return nil, BadAuthRequest("当前模型暂时无法满足这组输入和参数")
 	}
-	selected := weightedRoute(eligible)
+	selected := s.selectLogicalRoute(context.Background(), eligible)
 	var priceTier *model.ChannelModelPriceTier
 	if cached.Model.PricePolicy == "channel" {
 		priceTier = channelModelPriceTierForIntent(selected.ChannelModel, intent, selected.CapabilitySpec)
@@ -610,7 +612,7 @@ func (s *Service) sortedRouteDiagnostics(routes []cachedLogicalRoute, intent Mod
 		if route.Route.Enabled && route.Route.Weight > 0 && match.Matched && !blocked && route.Route.Priority > poolPriority {
 			poolPriority = route.Route.Priority
 		}
-		result = append(result, RouteSimulationCandidate{RouteID: route.Route.ID, ChannelModelID: route.ChannelModel.ID, ChannelModelKey: route.ChannelModel.ModelKey, ChannelModelName: route.ChannelModel.DisplayName, Priority: route.Route.Priority, Weight: route.Route.Weight, Enabled: route.Route.Enabled, Matched: match.Matched, Blocked: blocked, Reasons: match.Reasons})
+		result = append(result, RouteSimulationCandidate{RouteID: route.Route.ID, ChannelModelID: route.ChannelModel.ID, ChannelModelKey: route.ChannelModel.ModelKey, ChannelModelName: route.ChannelModel.DisplayName, Priority: route.Route.Priority, Weight: route.Route.Weight, Enabled: route.Route.Enabled, Matched: match.Matched, Blocked: blocked, Supplier: s.SupplierRouteScore(context.Background(), route.Channel, route.ChannelModel.ProviderModelKey), Reasons: match.Reasons})
 	}
 	for index := range result {
 		result[index].InPool = result[index].Enabled && result[index].Weight > 0 && result[index].Matched && !result[index].Blocked && result[index].Priority == poolPriority

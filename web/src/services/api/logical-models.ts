@@ -17,6 +17,8 @@ export type CapabilitySpec = {
     version: 1;
     capability: "text" | "image" | "video" | "audio";
     operations?: string[];
+    /** 上游区域标记，例如 cn / global；空表示不限制。 */
+    region?: string;
     inputs?: Record<string, InputConstraint>;
     options?: Record<string, OptionConstraint>;
     imageSize?: CapabilityImageSize;
@@ -25,6 +27,8 @@ export type CapabilitySpec = {
 export type ModelRequestIntent = {
     capability: CapabilitySpec["capability"];
     operation?: string;
+    /** 指定区域时只匹配同区域或未标记区域的线路。 */
+    region?: string;
     inputs?: Record<string, number>;
     options?: Record<string, unknown>;
     /** 仅报价：按顺序给出参考视频时长（毫秒），长度必须等于 inputs.video；真实任务由后端实测。 */
