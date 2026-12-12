@@ -258,7 +258,9 @@ export function CanvasToolbar({
     const mobile = useMediaQuery("(max-width: 767px)");
     // 桌面端把已启用的入口直接摊在底栏；只有删除/清空等破坏性操作留在“更多”里。
     const { dock, more, destructive } = resolveMainToolbarLayout(ctx, prefs, mobile ? 2 : 24);
-    const hasOverflow = more.length > 0 || destructive.length > 0;
+    // 只有“真的还有未摊开的工具”才显示更多；删除/清空这类破坏性操作交给选择工具条，
+    // 不再因为常驻的删除命令把整条工具栏挤出一个“更多工具”入口。
+    const hasOverflow = more.length > 0;
     const settingsCommand = { id: "tool-settings", label: t("canvasC.toolbar.settings", "工具栏设置"), icon: <Settings2 />, onClick: handlers.onToggleSettingsPanel };
     const workflowCommand = onOpenWorkflow ? { id: "tool-workflows", label: "自动延伸", icon: <Workflow />, onClick: onOpenWorkflow } : null;
     const dockCommands = [...dock, ...(workflowCommand ? [workflowCommand] : []), settingsCommand];
@@ -285,7 +287,7 @@ export function CanvasToolbar({
                     ...(hasOverflow ? [{ id: "tool-more", label: moreLabel, icon: <Ellipsis />, expands: true, menuId: moreId, active: panel === "more", onClick: (event: ReactMouseEvent<HTMLButtonElement>) => togglePanel("more", event, 192) }] : []),
                 ]}
                 variant="toolbar"
-                size={compact ? "compact" : "default"}
+                size={compact || dockCommands.length > 15 ? "compact" : "default"}
                 className="canvas-floating-dock canvas-bottom-dock pointer-events-auto relative left-[var(--canvas-main-toolbar-shift,0px)]"
                 style={canvasDockStyle(theme, "var(--cn-muted)")}
             />
