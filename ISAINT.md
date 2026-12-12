@@ -98,9 +98,10 @@
 
 当前锚点：
 
-- `isaint/integration`：`4fe851a0`（资产视图四周留白修复）
+- `isaint/integration`：`0baaba8d`（8 个 PR 批次 + 平台说明 + 锚点修正）
 - `vendor/upstream-batch1`：`30132818`（8 个 PR + 本说明）
-- 生产源码：`/opt/yingce/src`，需同步到同一提交
+- 生产源码：`/opt/yingce/src`，已同步到 `0baaba8d`
+- 生产后端/前端：2026-12-13 已部署本轮构建
 
 同步规则：
 
@@ -120,11 +121,13 @@ cd backend
 go build -trimpath -o yingce-server ./cmd/server
 ```
 
-生产机没有 Go 时，在构建机交叉编译：
+生产机没有 Go 时，在构建机交叉编译。生产库是 `mattn/go-sqlite3`，必须开 CGO：
 
 ```bash
-GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -o yingce-server ./cmd/server
+GOOS=linux GOARCH=amd64 CGO_ENABLED=1 go build -trimpath -buildvcs=false -o yingce-server ./cmd/server
 ```
+
+`CGO_ENABLED=0` 的产物启动即报 `go-sqlite3 requires cgo`，不要用于生产。
 
 ### 前端
 
