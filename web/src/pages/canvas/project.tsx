@@ -13,6 +13,7 @@ import { canCancelGenerationTask } from "@/lib/generation-task-display";
 import { generationErrorMessage } from "@/lib/generation-error";
 import { lazy, Suspense, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { MouseEvent as ReactMouseEvent } from "react";
+import { createPortal } from "react-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { loadAssetsForUse, saveRemoteUserDataNow } from "@/services/user-data-sync";
@@ -4181,19 +4182,22 @@ function CanvasViewportPage() {
                                 onInsertFolder={handleProjectFolderInsert}
                             />
 
-                            {canvasView === "assets" ? (
-                                <div className="canvas-asset-view-layer fixed bottom-0 left-0 right-0 top-[var(--canvas-topbar-h)] z-[var(--z-panel-floating)] flex min-h-0">
-                                    <CanvasAssetView
-                                        nodes={nodes}
-                                        onLocate={locateAssetNode}
-                                        onEdit={editAssetNode}
-                                        onRename={renameAssetNodes}
-                                        onPromoteVersion={promoteAssetVersion}
-                                        onDownloadMedia={downloadNodeImage}
-                                        onUpload={() => handleUploadRequest()}
-                                    />
-                                </div>
-                            ) : null}
+                            {canvasView === "assets" && typeof document !== "undefined"
+                                ? createPortal(
+                                      <div className="canvas-asset-view-layer fixed bottom-0 left-0 right-0 top-[var(--canvas-topbar-h)] z-[var(--z-panel-floating)] flex min-h-0">
+                                          <CanvasAssetView
+                                              nodes={nodes}
+                                              onLocate={locateAssetNode}
+                                              onEdit={editAssetNode}
+                                              onRename={renameAssetNodes}
+                                              onPromoteVersion={promoteAssetVersion}
+                                              onDownloadMedia={downloadNodeImage}
+                                              onUpload={() => handleUploadRequest()}
+                                          />
+                                      </div>,
+                                      document.body,
+                                  )
+                                : null}
                         </section>
                     </div>
                 </CanvasOverlayLayerProvider>
