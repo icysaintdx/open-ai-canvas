@@ -7,6 +7,8 @@ import { isAgentPageContext, type AgentRequestTarget } from "@/lib/agent-page-co
 export type CloudAgentMessagePresentation = {
     displayText?: string;
     canvasReferenceNodeId?: string;
+    /** 本次预填要使用的权限模式；自动延伸用 auto 直接落节点，不再停在审批卡。 */
+    permissionMode?: AgentPermissionMode;
 };
 
 export type CloudAgentDraftPrefill = CloudAgentMessagePresentation & {

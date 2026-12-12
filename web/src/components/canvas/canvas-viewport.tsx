@@ -252,7 +252,8 @@ export function CanvasViewport({
             interactingRef.current = true;
             const current = viewportRef.current;
             const looksLikeMouseWheel = isDiscreteCanvasWheel(event.deltaY, event.deltaMode);
-            const looksLikeTrackpadPan = !isPinchZoom && (event.shiftKey || absX > 0 || (!looksLikeMouseWheel && absY > 0));
+            // 普通滚轮按快捷键说明以鼠标位置缩放；只有横向滚轮或 Shift+滚轮才平移。
+            const looksLikeTrackpadPan = !isPinchZoom && (event.shiftKey || absX > absY);
 
             if (looksLikeTrackpadPan) {
                 const panX = event.shiftKey && absX < 1 ? deltaY : deltaX;

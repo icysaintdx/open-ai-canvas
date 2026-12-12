@@ -46,6 +46,12 @@ function isPrefsShape(value: unknown): value is Partial<ToolbarPrefs> {
 
 /** 把旧的抓手/框选两个独立按钮偏好合并成一个开关项 */
 export function migrateToolbarPrefs(toolbar: ToolbarId, prefs: ToolbarPrefs): ToolbarPrefs {
+    if (toolbar === "selection") {
+        // 旧版本只暴露横/纵/宫格，扇形、圆形、紧凑和按连线分层默认被收进隐藏；
+        // 新版本把这四个作为一等排列入口，读取旧偏好时强制放出来一次。
+        const restored = ["selection-arrange-fan", "selection-arrange-ring", "selection-arrange-pack", "selection-arrange-flow"];
+        return { ...prefs, hidden: prefs.hidden.filter((id) => !restored.includes(id)) };
+    }
     if (toolbar !== "main") return prefs;
     const legacyIds = new Set<string>(LEGACY_CANVAS_MODE_TOOL_IDS);
     const hasLegacy = prefs.order.some((id) => legacyIds.has(id)) || prefs.hidden.some((id) => legacyIds.has(id));

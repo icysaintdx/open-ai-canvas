@@ -21,7 +21,7 @@ import { agentAvatarBundleFileURL, live2DModelURL } from "@/services/api/appeara
 import { AgentAvatarVideo } from "@/components/canvas/agent-avatar-video";
 import { useThemePack } from "@/themes/use-theme-pack";
 import { AgentOrb, agentOrbStateForAvatar } from "@/components/ui/agent-orb";
-import { ArrowDown, Brain, Check, ChevronDown, Clapperboard, Download, Ellipsis, LoaderCircle, Maximize2, MessageSquarePlus, Minus, PanelRight, PictureInPicture2, Scaling, Settings2, ShieldCheck, X, Blocks } from "lucide-react";
+import { ArrowDown, Brain, Check, ChevronDown, Clapperboard, Download, Ellipsis, LoaderCircle, Maximize2, MessageSquarePlus, Minus, PanelRight, PictureInPicture2, Scaling, Settings2, ShieldCheck, UserRound, X, Blocks } from "lucide-react";
 import { agentModifierShortcut } from "@/lib/canvas/agent-outbox";
 import { Button, Input, Popover } from "antd";
 import { CanvasAnchoredDropdown as Dropdown } from "./canvas-anchored-dropdown";
@@ -74,6 +74,7 @@ export const AgentLauncher = memo(function AgentLauncher({
     const { avatar: avatarPreference } = usePersonalAppearancePreferences();
     const themeCapsule = avatarPreference === "site" && pack?.launcher?.defaultForm === "capsule" && appearance.avatarType === "bundle" && !appearance.avatarBundleResourceId && appearance.avatarAssetScope !== "personal";
     const live = appearance.avatarType === "live2d" && Boolean(appearance.live2dResourceId && appearance.live2dEntry);
+    const imageAvatar = appearance.avatarType === "image" && Boolean(appearance.avatarImage);
     const avatarState = agentAvatarStateForRunStatus(status);
     const assetScope = appearance.avatarAssetScope ?? "public";
     const bundleManifestURL = appearance.avatarBundleResourceId ? agentAvatarBundleFileURL(appearance.avatarBundleResourceId, "avatar.json", assetScope, appearanceRevision) : "/doll/avatar.json";
@@ -134,8 +135,8 @@ export const AgentLauncher = memo(function AgentLauncher({
     // 动作切换保留上一帧，只在首次加载或更换动画包时展示占位。
     const avatarLoading = !collapsed && (bundleManifestLoading || !appearanceResolved || (media && readyBundleURL !== bundleManifestURL));
     const showBuiltinPoster = appearanceResolved && !collapsed && appearance.avatarType === "bundle" && !appearance.avatarBundleResourceId && (bundleManifestLoading || media);
-    const aspectRatio = live ? 0.75 : bundleManifest ? bundleManifest.width / bundleManifest.height : appearance.avatarType === "bundle" ? 480 / 432 : 1;
-    const largeAvatar = live || media || bundleManifestLoading;
+    const aspectRatio = live ? 0.75 : imageAvatar ? 0.72 : bundleManifest ? bundleManifest.width / bundleManifest.height : appearance.avatarType === "bundle" ? 480 / 432 : 1;
+    const largeAvatar = live || media || bundleManifestLoading || imageAvatar;
     const pathname = workspacePagePath(useLocation().pathname);
     const inCanvasEditor = Boolean(matchPath("/canvas/:id", pathname));
     // 正文距右边缘 20px，额外留出滚动条和拖动热区。
@@ -170,7 +171,7 @@ export const AgentLauncher = memo(function AgentLauncher({
                     reducedMotion && "is-reduced-motion",
                     bodyHitOnly && "is-body-hit",
                     keepsAvatarSize && live && "canvas-agent-launcher-live2d",
-                    keepsAvatarSize && (media || bundleManifestLoading) && "canvas-agent-launcher-media",
+                    keepsAvatarSize && (media || bundleManifestLoading || imageAvatar) && "canvas-agent-launcher-media",
                 )}
                 style={{ ...position, width, height, color: theme.node.text, "--canvas-agent-launcher-shadow": theme.spatial.shadow, ...(hidden ? { display: "none" } : null) } as CSSProperties}
                 aria-hidden={hidden || undefined}
@@ -194,7 +195,9 @@ export const AgentLauncher = memo(function AgentLauncher({
                     </>
                 ) : collapsed || compactOrb ? (
                     <AgentOrb state={agentOrbStateForAvatar(avatarState)} size={30} color="#7164f6" />
-                ) : !appearanceResolved ? null : live ? (
+                ) : !appearanceResolved ? null : imageAvatar ? (
+                    <img src={appearance.avatarImage} className="canvas-agent-launcher-image" alt="" aria-hidden="true" draggable={false} />
+                ) : live ? (
                     <Live2DAvatar
                         url={live2DModelURL(appearance.live2dResourceId, appearance.live2dEntry, assetScope)}
                         width={width}
@@ -283,6 +286,7 @@ export function AgentHeader({
     onNew,
     onHistory,
     onSettings,
+    onAppearance,
     onResetLayout,
     docked = false,
     onToggleDock,
@@ -300,6 +304,7 @@ export function AgentHeader({
     onNew: () => void;
     onHistory: () => void;
     onSettings: () => void;
+    onAppearance: () => void;
     onResetLayout: () => void;
     docked?: boolean;
     /** 只在画布里、视口够宽时提供：在“停靠右侧”和“浮动窗口”之间切换。 */
@@ -314,6 +319,7 @@ export function AgentHeader({
     const title = hasMessages ? conversationTitle || agentCopy(appearance.panelTitle, appearance.agentName) : "新对话";
     const moreItems = [
         ...(onToggleDock ? [{ key: "dock", icon: docked ? <PictureInPicture2 className="size-3.5" /> : <PanelRight className="size-3.5" />, label: docked ? "改为浮动窗口" : "停靠到画布右侧", onClick: onToggleDock }] : []),
+        { key: "appearance", icon: <UserRound className="size-3.5" />, label: "切换助手形象", onClick: onAppearance },
         { key: "settings", icon: <Settings2 className="size-3.5" />, label: "Agent 设置", onClick: onSettings },
         { key: "layout", icon: <Scaling className="size-3.5" />, label: docked ? "恢复默认宽度" : "恢复默认大小和位置", onClick: onResetLayout },
         { key: "export", icon: <Download className="size-3.5" />, label: exporting ? "正在导出调试记录…" : "导出调试记录（分享前请检查隐私）", disabled: exporting, onClick: onExport },

@@ -164,13 +164,12 @@ export default function SupplyPage() {
     }, []);
 
     const sync = async () => {
-        if (!baseUrl.trim() || !token.trim()) {
-            message.warning("先填写 OHLao 地址和 Token");
-            return;
-        }
         setSyncing(true);
         try {
-            const next = await http.post<SupplierSnapshot>("/admin/supplier/ohlao/sync", { baseUrl: baseUrl.trim(), token: token.trim() });
+            const next = await http.post<SupplierSnapshot>("/admin/supplier/ohlao/sync", {
+                baseUrl: baseUrl.trim() || undefined,
+                token: token.trim() || undefined,
+            });
             setSnapshot(next);
             setToken("");
             message.success(`已同步 ${next.channelCount} 个上游渠道`);
@@ -308,11 +307,11 @@ export default function SupplyPage() {
     return (
         <AdminPageFrame
             title="供给与能力"
-            description="只读连接你已部署的 OHLao 拉取渠道余额/倍率/健康，给 ISaint 的参数级路由打分；不会改中转站配置。画布不单独部署 OHLao。"
+            description="这是画布 → OHLao 的只读连接页，不是在 OHLao 里新增画布实例。OHLao 继续管理中转站，画布只读拉取渠道、余额、倍率和健康状态，给参数级路由打分。"
             actions={
                 <div className="supply-actions">
-                    <Input className="supply-url" placeholder="OHLao 地址，如 http://127.0.0.1:8090" value={baseUrl} onChange={(event) => setBaseUrl(event.target.value)} />
-                    <Input.Password className="supply-token" placeholder="OHLao Token" value={token} onChange={(event) => setToken(event.target.value)} />
+                    <Input className="supply-url" placeholder="留空用服务器预置 OHLao 地址" value={baseUrl} onChange={(event) => setBaseUrl(event.target.value)} />
+                    <Input.Password className="supply-token" placeholder="留空用服务器预置 Token" value={token} onChange={(event) => setToken(event.target.value)} />
                     <Button type="primary" icon={<Zap className="size-4" />} loading={syncing} onClick={() => void sync()}>
                         同步供给
                     </Button>
@@ -323,6 +322,14 @@ export default function SupplyPage() {
             }
         >
             <div className="supply-page">
+                <div className="supply-guide">
+                    <div className="supply-guide-icon"><Activity className="size-4" /></div>
+                    <div>
+                        <strong>不用在 OHLao 后台“添加实例”</strong>
+                        <p>OHLao 是上游中转站运维台，画布是消费端。这里直接连接你已经在跑的 OHLao：服务器已预置地址、管理员账号和 Token，点“同步供给”即可；只有换实例时才需要覆盖下面两个输入框。</p>
+                        <a href="https://sub.isaint.cc/ops" target="_blank" rel="noreferrer">打开 OHLao 运维台（仅在那边维护中转站，不在这里加画布）</a>
+                    </div>
+                </div>
                 <div className="supply-stats">
                     <AdminStatTile label="上游渠道" value={snapshot.channelCount || 0} detail={snapshot.capturedAt ? `快照 ${formatTime(snapshot.capturedAt)}` : "尚未同步"} />
                     <AdminStatTile label="健康渠道" value={`${stats.healthy}/${snapshot.channelCount || 0}`} detail="OHLao 监控状态" />
@@ -408,7 +415,7 @@ export default function SupplyPage() {
                         <AlertTriangle className="size-5" />
                         <div>
                             <strong>还没有上游供给快照</strong>
-                            <p>填 OHLao 地址和 Token 后点“同步供给”。可填现有 sub.isaint.cc/ops 同源实例；ISaint 只读拉取，不会改 OHLao 的账号、倍率或调度。</p>
+                            <p>直接点上方“同步供给”即可，服务器已经预置 OHLao 地址和 Token。若换了 OHLao 实例，再填新的地址和 Token；ISaint 只读拉取，不会改 OHLao 的账号、倍率或调度。</p>
                         </div>
                     </div>
                 ) : null}

@@ -1,6 +1,6 @@
 openapi: 3.0.3
 info:
-  title: 影策 HTTP API
+  title: ISaint HTTP API
   version: "1.0.0"
   description: |
     路径前缀是 `/api`。前后端一起发布，不按路径做 API 版本。
@@ -7549,3 +7549,4 @@ components:
         application/json:
           schema:
             $ref: "#/components/schemas/ErrorEnvelope"
+

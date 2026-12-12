@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"sort"
 	"strings"
 	"sync"
@@ -123,12 +124,30 @@ type ohlaoRate struct {
 }
 
 // SyncOHLaoSupplier 只读拉取 OHLao 的渠道余额与模型倍率，并落一份不可变快照。
-// OHLao 仍然是独立服务；影策不直接改它的账号、倍率或调度状态。
+// OHLao 仍然是独立服务；画布不直接改它的账号、倍率或调度状态。
 func (s *Service) SyncOHLaoSupplier(ctx context.Context, baseURL, token string) (*SupplierSnapshot, error) {
+	return s.SyncOHLaoSupplierWithCredentials(ctx, baseURL, token, "", "")
+}
+
+// SyncOHLaoSupplierWithCredentials 允许用 OHLao 管理员账号换一个短效 token，
+// 避免把会过期的 token 写死在配置里。
+func (s *Service) SyncOHLaoSupplierWithCredentials(ctx context.Context, baseURL, token, username, password string) (*SupplierSnapshot, error) {
 	baseURL = strings.TrimRight(strings.TrimSpace(baseURL), "/")
 	token = strings.TrimSpace(token)
 	if baseURL == "" {
 		return nil, errors.New("OHLao 地址不能为空")
+	}
+	if strings.TrimSpace(username) == "" && password == "" {
+		// 服务器可以在 ohlao.env 预置管理员账号，优先现场换 token，避免旧 token 过期后整页失联。
+		username = strings.TrimSpace(os.Getenv("OHLAO_USERNAME"))
+		password = os.Getenv("OHLAO_PASSWORD")
+	}
+	if strings.TrimSpace(username) != "" && password != "" {
+		issued, err := loginOHLao(ctx, baseURL, username, password)
+		if err != nil {
+			return nil, err
+		}
+		token = issued
 	}
 	if token == "" {
 		return nil, errors.New("OHLao Token 不能为空")
@@ -302,6 +321,49 @@ func (s *Service) SupplierRouteScore(ctx context.Context, channel model.ModelCha
 		return signal
 	}
 	return SupplierRouteSignal{}
+}
+
+func loginOHLao(ctx context.Context, baseURL, username, password string) (string, error) {
+	requestCtx, cancel := context.WithTimeout(ctx, 12*time.Second)
+	defer cancel()
+	payload, err := json.Marshal(map[string]any{
+		"username":    strings.TrimSpace(username),
+		"password":    password,
+		"remember_me": true,
+	})
+	if err != nil {
+		return "", err
+	}
+	req, err := http.NewRequestWithContext(requestCtx, http.MethodPost, strings.TrimRight(baseURL, "/")+"/api/auth/login", strings.NewReader(string(payload)))
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json")
+	resp, err := (&http.Client{Timeout: 12 * time.Second}).Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return "", err
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return "", fmt.Errorf("OHLao 登录失败 HTTP %d：%s", resp.StatusCode, strings.TrimSpace(string(body)))
+	}
+	var parsed struct {
+		Data struct {
+			Token string `json:"token"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(body, &parsed); err != nil {
+		return "", fmt.Errorf("OHLao 登录返回不是有效 JSON：%w", err)
+	}
+	if strings.TrimSpace(parsed.Data.Token) == "" {
+		return "", errors.New("OHLao 登录没有返回 token")
+	}
+	return parsed.Data.Token, nil
 }
 
 func fetchOHLaoChannels(ctx context.Context, baseURL, token string) ([]ohlaoChannel, error) {

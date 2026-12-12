@@ -30,8 +30,10 @@ func RegisterAdminSupplierRoutes(r *gin.RouterGroup, svc *service.Service) {
 			return
 		}
 		var req struct {
-			BaseURL string `json:"baseUrl"`
-			Token   string `json:"token"`
+			BaseURL  string `json:"baseUrl"`
+			Token    string `json:"token"`
+			Username string `json:"username"`
+			Password string `json:"password"`
 		}
 		_ = c.ShouldBindJSON(&req)
 		baseURL := strings.TrimSpace(req.BaseURL)
@@ -39,14 +41,23 @@ func RegisterAdminSupplierRoutes(r *gin.RouterGroup, svc *service.Service) {
 			baseURL = strings.TrimSpace(os.Getenv("OHLAO_BASE_URL"))
 		}
 		token := strings.TrimSpace(req.Token)
-		if token == "" {
+		username := strings.TrimSpace(req.Username)
+		if username == "" {
+			username = strings.TrimSpace(os.Getenv("OHLAO_USERNAME"))
+		}
+		password := req.Password
+		if password == "" {
+			password = os.Getenv("OHLAO_PASSWORD")
+		}
+		// 有账号密码时优先现场换新 token，避免环境里旧 token 过期导致同步失败。
+		if token == "" && (username == "" || password == "") {
 			token = strings.TrimSpace(os.Getenv("OHLAO_TOKEN"))
 		}
-		if baseURL == "" || token == "" {
-			fail(c, http.StatusBadRequest, errText("请填写 OHLao 地址和 Token，或配置 OHLAO_BASE_URL / OHLAO_TOKEN"))
+		if baseURL == "" || (token == "" && (username == "" || password == "")) {
+			fail(c, http.StatusBadRequest, errText("请填写 OHLao 地址和 Token（或账号密码），或配置 OHLAO_BASE_URL / OHLAO_TOKEN / OHLAO_USERNAME / OHLAO_PASSWORD"))
 			return
 		}
-		snapshot, err := svc.SyncOHLaoSupplier(c.Request.Context(), baseURL, token)
+		snapshot, err := svc.SyncOHLaoSupplierWithCredentials(c.Request.Context(), baseURL, token, username, password)
 		if err != nil {
 			fail(c, http.StatusBadGateway, err)
 			return

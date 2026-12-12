@@ -40,8 +40,8 @@
 .asset-picker-shell {
     display: flex;
     flex-direction: column;
-    height: min(800px, calc(100dvh - 24px));
-    max-height: calc(100dvh - 24px);
+    height: min(720px, calc(100dvh - 16px));
+    max-height: calc(100dvh - 16px);
     min-height: 0;
     color: var(--text-primary);
     overscroll-behavior: contain;
@@ -685,6 +685,7 @@
 .asset-picker-footer {
     display: flex;
     flex: none;
+    flex-wrap: wrap;
     align-items: center;
     gap: var(--space-3);
     min-height: 64px;

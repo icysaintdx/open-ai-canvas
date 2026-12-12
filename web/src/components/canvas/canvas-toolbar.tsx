@@ -256,9 +256,12 @@ export function CanvasToolbar({
     };
 
     const mobile = useMediaQuery("(max-width: 767px)");
-    const { dock, more, destructive } = resolveMainToolbarLayout(ctx, prefs, mobile ? 1 : 4);
+    // 桌面端把已启用的入口直接摊在底栏；只有删除/清空等破坏性操作留在“更多”里。
+    const { dock, more, destructive } = resolveMainToolbarLayout(ctx, prefs, mobile ? 2 : 24);
+    const hasOverflow = more.length > 0 || destructive.length > 0;
     const settingsCommand = { id: "tool-settings", label: t("canvasC.toolbar.settings", "工具栏设置"), icon: <Settings2 />, onClick: handlers.onToggleSettingsPanel };
-    const workflowCommand = onOpenWorkflow ? { id: "tool-workflows", label: "自动化工作流", icon: <Workflow />, onClick: onOpenWorkflow } : null;
+    const workflowCommand = onOpenWorkflow ? { id: "tool-workflows", label: "自动延伸", icon: <Workflow />, onClick: onOpenWorkflow } : null;
+    const dockCommands = [...dock, ...(workflowCommand ? [workflowCommand] : []), settingsCommand];
 
     // 中央空白起点与主工具栏共用同一份命令解析，避免素材类型和插件节点逐渐分叉。
     const createCommands = useCanvasCreateCommands(ctx, runAddAction);
@@ -277,7 +280,10 @@ export function CanvasToolbar({
             {/* canvas-zoom-controls 按底部同排规则（canvasBottomRowLayout）写入 --canvas-main-toolbar-shift。 */}
             <FloatingDock
                 ref={dockRef}
-                items={[...dock, { id: "tool-more", label: moreLabel, icon: <Ellipsis />, expands: true, menuId: moreId, active: panel === "more", onClick: (event) => togglePanel("more", event, 192) }]}
+                items={[
+                    ...dockCommands,
+                    ...(hasOverflow ? [{ id: "tool-more", label: moreLabel, icon: <Ellipsis />, expands: true, menuId: moreId, active: panel === "more", onClick: (event: ReactMouseEvent<HTMLButtonElement>) => togglePanel("more", event, 192) }] : []),
+                ]}
                 variant="toolbar"
                 size={compact ? "compact" : "default"}
                 className="canvas-floating-dock canvas-bottom-dock pointer-events-auto relative left-[var(--canvas-main-toolbar-shift,0px)]"
@@ -289,7 +295,7 @@ export function CanvasToolbar({
                     id={moreId}
                     label={moreLabel}
                     x={panelX}
-                    commands={[...more, ...(workflowCommand ? [workflowCommand] : []), settingsCommand]}
+                    commands={more}
                     destructive={destructive}
                     onDismiss={() => setPanel(null)}
                     onChoose={(command, event) => {

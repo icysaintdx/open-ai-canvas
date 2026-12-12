@@ -5,8 +5,9 @@ export type CanvasAppearance = {
     welcomeTitle: string;
     welcomeDescription: string;
     inputPlaceholder: string;
-    avatarType: "orb" | "live2d" | "bundle";
+    avatarType: "orb" | "live2d" | "bundle" | "image";
     avatarAssetScope?: "personal";
+    avatarImage?: string;
     live2dResourceId: string;
     live2dEntry: string;
     avatarBundleResourceId: string;
@@ -45,6 +46,27 @@ export const DEFAULT_AGENT_AVATAR_CLIP_STATES: Record<AgentAvatarState, string> 
     cancelled: "lie_down",
     rejected: "think",
 };
+
+export type AgentAvatarPreset = {
+    id: string;
+    label: string;
+    description: string;
+    image: string;
+    accent: string;
+};
+
+/** 内置卡通形象：静态 WebP + CSS 轻微呼吸，不依赖上传动画包。 */
+export const AGENT_AVATAR_PRESETS: AgentAvatarPreset[] = [
+    { id: "bluefox", label: "蓝狐", description: "蓝发兽耳少女，清爽活泼", image: "/doll/presets/bluefox.webp", accent: "#5d8df5" },
+    { id: "orangecat", label: "橘猫管家", description: "戴领结的圆脸橘猫，稳重机灵", image: "/doll/presets/orangecat.webp", accent: "#e48b3a" },
+    { id: "robot", label: "小绿机器人", description: "绿色圆头机器人，轻量可靠", image: "/doll/presets/robot.webp", accent: "#37b56b" },
+    { id: "whitefox", label: "白狐少年", description: "白发狐耳少年，安静温柔", image: "/doll/presets/whitefox.webp", accent: "#9aa4b2" },
+];
+
+export function agentAvatarPreset(id: string) {
+    return AGENT_AVATAR_PRESETS.find((preset) => preset.id === id);
+}
+
 
 export function isAgentAvatarBundleManifest(value: unknown): value is AgentAvatarBundleManifest {
     if (typeof value !== "object" || value === null) return false;
@@ -86,16 +108,17 @@ export function suggestedAgentAvatarClipStates(manifest: AgentAvatarBundleManife
 }
 
 export const DEFAULT_CANVAS_APPEARANCE: CanvasAppearance = {
-    agentName: "画布助手",
-    launcherLabel: "Agent",
-    panelTitle: "画布助手",
-    welcomeTitle: "在这里，和{agentName}把灵感慢慢做成作品",
-    welcomeDescription: "从一个想法开始，和{agentName}一起创作。",
+    agentName: "ISaint 助手",
+    launcherLabel: "ISaint",
+    panelTitle: "ISaint 助手",
+    welcomeTitle: "在这里，让灵感慢慢长成作品",
+    welcomeDescription: "从一个想法开始，把故事、人物和镜头铺到画布上。",
     inputPlaceholder: "输入操作指导；用 @ 引用画布节点，用 / 或 、 引用 Skills",
     avatarType: "bundle",
     live2dResourceId: "",
     live2dEntry: "",
     avatarBundleResourceId: "",
+    avatarImage: "",
     avatarClipStates: {
         idle: "idle",
         queued: "sleep_loop",

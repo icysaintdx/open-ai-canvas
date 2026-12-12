@@ -3,6 +3,7 @@ import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
 import { Button, Checkbox, Input } from "antd";
 import { ArrowLeft, BookMarked, Check, ChevronRight, Cpu, Gauge, LockKeyhole, Search, ShieldCheck, Sparkles, UserRound, Wrench, Blocks, CirclePlay, X } from "lucide-react";
 
+import { AGENT_AVATAR_PRESETS } from "@/lib/canvas/agent-appearance";
 import { ModelPicker } from "@/components/model-picker";
 import { ThinkingLevelSlider } from "@/components/thinking-level-slider";
 import { modelCapabilityConfigFor } from "@/lib/model-capabilities";
@@ -566,7 +567,7 @@ function AppearanceWorkspace({ theme }: { theme: CanvasTheme }) {
         { value: "orb", title: "动态球", description: "轻量的主题动态球，占用最低" },
         { value: "custom", title: "自定义", description: "上传自己的动画包或 Live2D 模型" },
     ];
-    const choose = (value: "site" | "classic" | "orb" | "custom") => {
+    const choose = (value: "site" | "classic" | "orb" | "custom" | `preset:${string}`) => {
         if (!userId) return;
         if (value === "custom" && !prefs.customAvatar) {
             setAvatarDialogOpen(true);
@@ -579,6 +580,30 @@ function AppearanceWorkspace({ theme }: { theme: CanvasTheme }) {
             <p className="text-xs leading-5" style={{ color: theme.node.muted }}>
                 只改变你看到的 Agent 形象，不影响其他成员。站点形象由管理员在「站点及外观」统一配置。
             </p>
+            <div>
+                <div className="mb-2 text-[11px] font-semibold uppercase tracking-wide" style={{ color: theme.node.muted }}>内置卡通形象</div>
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                    {AGENT_AVATAR_PRESETS.map((preset) => {
+                        const value = `preset:${preset.id}` as const;
+                        const active = prefs.avatar === value;
+                        return (
+                            <button
+                                key={preset.id}
+                                type="button"
+                                className="relative flex min-h-32 flex-col items-center gap-2 rounded-xl p-2 text-center transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-current/30"
+                                style={{ background: theme.node.fill, color: theme.node.text, boxShadow: active ? `inset 0 0 0 2px ${preset.accent}` : "none" }}
+                                onClick={() => choose(value)}
+                                aria-pressed={active}
+                            >
+                                <img src={preset.image} alt="" className="size-20 object-contain" draggable={false} />
+                                <span className="text-xs font-semibold">{preset.label}</span>
+                                <span className="line-clamp-1 text-[10px]" style={{ color: theme.node.muted }}>{preset.description}</span>
+                                {active ? <Check className="absolute right-2 top-2 size-3.5" style={{ color: preset.accent }} /> : null}
+                            </button>
+                        );
+                    })}
+                </div>
+            </div>
             <div className="grid gap-2 sm:grid-cols-2">
                 {options.map((option) => {
                     const active = prefs.avatar === option.value;
@@ -586,7 +611,7 @@ function AppearanceWorkspace({ theme }: { theme: CanvasTheme }) {
                         <button
                             key={option.value}
                             type="button"
-                            className="relative flex min-h-24 flex-col gap-2 rounded-xl p-3 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-current/30"
+                            className="relative flex min-h-20 flex-col gap-2 rounded-xl p-3 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-current/30"
                             style={{ background: theme.node.fill, color: theme.node.text, boxShadow: active ? `inset 0 0 0 1px ${theme.accent.primary}` : "none" }}
                             onClick={() => choose(option.value)}
                             aria-pressed={active}

@@ -6,10 +6,12 @@ import { nanoid } from "nanoid";
 
 import { NODE_DEFAULT_SIZE } from "@/constant/canvas";
 import { FOLDER_COLLAPSED_HEIGHT, FOLDER_COLLAPSED_WIDTH, FRAME_HEADER_HEIGHT, getFrameChildIds, getFrameChildren, isFrameNode } from "@/lib/canvas/canvas-frame";
-import { alignCanvasNodes, layoutCanvasAuto, layoutCanvasFlow, layoutCanvasNodes, nextCanvasVersionLabel, spreadCanvasNodes, type CanvasAlignmentMode } from "@/lib/canvas/canvas-layout";
+import { alignCanvasNodes, layoutCanvasAuto, nextCanvasVersionLabel, spreadCanvasNodes, type CanvasAlignmentMode } from "@/lib/canvas/canvas-layout";
+import { arrangeCanvasNodes, type CanvasArrangeMode } from "@/lib/canvas/canvas-node-arrangement";
 import { applyCanvasConnectionPromptSync } from "@/lib/canvas/canvas-resource-references";
 import { createCanvasNode, isHiddenBatchChild, removeCanvasNodes } from "@/lib/canvas/canvas-project-domain";
 import { isolateCopiedNodeMetadata, nextCopiedNodeTitle } from "@/lib/canvas/canvas-node-copy";
+import { materializeAutoExtendPlan, type CanvasAutoExtendPlan } from "@/lib/canvas/canvas-auto-extend";
 import { createCanvasImageEditCopy } from "@/lib/canvas/canvas-image-edit-copy";
 import { copyImageLayerSources } from "@/lib/canvas/canvas-image-layers";
 import { adoptMediaVersion, createNodeFromMediaVersion, mediaVersionAdoptBlock, removeMediaVersion } from "@/lib/canvas/canvas-media-versions";
@@ -206,12 +208,25 @@ export function useCanvasNodeOperations({
         message.success("已创建背板");
     }, [commitNodes, message, nodesRef, selectNodes, selectedNodeIdsRef]);
 
-    const arrangeSelectedNodes = useCallback((mode: "row" | "column" | "grid" | "flow") => {
+    const arrangeSelectedNodes = useCallback((mode: CanvasArrangeMode) => {
         const selected = nodesRef.current.filter((node) => selectedNodeIdsRef.current.has(node.id) && !node.metadata?.locked && !isFrameNode(node));
         if (selected.length < 2) return;
-        const positions = mode === "flow" ? layoutCanvasFlow(selected, connectionsRef.current) : layoutCanvasNodes(selected, mode);
+        const positions = arrangeCanvasNodes(
+            selected.map((node) => ({ id: node.id, position: node.position, width: node.width, height: node.height })),
+            connectionsRef.current.map((connection) => ({ source: connection.fromNodeId, target: connection.toNodeId })),
+            mode,
+        );
         commitNodes(nodesRef.current.map((node) => positions.has(node.id) ? { ...node, position: positions.get(node.id)! } : node));
-        message.success(mode === "flow" ? translate("canvasPage.nodeOps.arrangedByFlow") : translate("canvasPage.nodeOps.arrangedSelection"));
+        const labels: Record<CanvasArrangeMode, string> = {
+            grid: "已按宫格排列",
+            row: "已横向排列",
+            column: "已纵向排列",
+            fan: "已按扇形排列",
+            ring: "已按圆形排列",
+            pack: "已紧凑排列",
+            flow: "已按连线分层排列",
+        };
+        message.success(labels[mode]);
     }, [commitNodes, connectionsRef, message, nodesRef, selectedNodeIdsRef]);
 
     const autoArrangeCanvasNodes = useCallback(() => {
@@ -241,6 +256,16 @@ export function useCanvasNodeOperations({
         commitNodes(currentNodes.map((node) => positions.has(node.id) ? { ...node, position: positions.get(node.id)! } : node));
         message.success(hasSelection ? translate("canvasPage.nodeOps.arrangedSelection") : translate("canvasPage.nodeOps.arrangedCanvas"));
     }, [commitNodes, connectionsRef, message, nodesRef, selectedNodeIdsRef]);
+
+    const applyAutoExtendPlan = useCallback((plan: CanvasAutoExtendPlan, origin: Position, anchorNodeId?: string) => {
+        const { nodes: created, connections } = materializeAutoExtendPlan(plan, nodesRef.current, origin, anchorNodeId);
+        if (!created.length) return 0;
+        commitNodes([...nodesRef.current, ...created]);
+        setConnections([...connectionsRef.current, ...connections]);
+        selectNodes(new Set(created.map((node) => node.id)));
+        setSelectedConnectionId(null);
+        return created.length;
+    }, [commitNodes, connectionsRef, nodesRef, selectNodes]);
 
     const spreadSelectedNodes = useCallback(() => {
         const currentNodes = nodesRef.current;
@@ -657,6 +682,7 @@ export function useCanvasNodeOperations({
 
     return {
         alignSelectedNodes,
+        applyAutoExtendPlan,
         autoArrangeCanvasNodes,
         arrangeSelectedNodes,
         spreadSelectedNodes,

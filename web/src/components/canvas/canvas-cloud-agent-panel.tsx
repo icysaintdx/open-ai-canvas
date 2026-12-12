@@ -135,7 +135,7 @@ import { AGENT_SCENE_DEFS, AgentChatComposer, parseCloudAgentFormAnswer, AgentPl
 import { AgentContextChip } from "./canvas-cloud-agent-composer";
 import { CanvasAgentSkillLibraryModal } from "./canvas-agent-skill-library-modal";
 import { useSkillCuration, curationQuery } from "@/components/skills/skill-curation-browser";
-import { CanvasCloudAgentSettings, agentPermissionLabel, type AgentContextKey } from "./canvas-cloud-agent-settings";
+import { CanvasCloudAgentSettings, agentPermissionLabel, type AgentContextKey, type SettingsSection } from "./canvas-cloud-agent-settings";
 import { AgentConnectorsBar, type AgentMCPDestination } from "./canvas-cloud-agent-connectors";
 import { AgentOutboxTray, type AgentOutboxPrimaryAction } from "./canvas-cloud-agent-outbox";
 import { useAgentPanelLayout } from "./use-agent-panel-layout";
@@ -281,7 +281,7 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
     const updateConfig = useConfigStore((state) => state.updateConfig);
     const reducedMotion = useReducedMotion();
     const [view, setView] = useState<AgentPanelView>("chat");
-    const [settingsSection, setSettingsSection] = useState<"mcp" | undefined>();
+    const [settingsSection, setSettingsSection] = useState<SettingsSection | undefined>();
     const [settingsMcpTab, setSettingsMcpTab] = useState<AgentMCPDestination>("connections");
     const [run, setRun] = useState<AgentRun | null>(null);
     const [contextUsage, setContextUsage] = useState<AgentContextUsage>(() => emptyAgentContextUsage(""));
@@ -734,6 +734,7 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
         } else lastCanvasPrefillRef.current = canvasPrefillKey;
         if (!prefillRequest.text.trim()) return;
         setView("chat");
+        if (prefillRequest.permissionMode) setPermissionMode(prefillRequest.permissionMode);
         const prepared = { ...prefillRequest, target: prefillRequest.target || currentAgentTarget() };
         // 自动发送的预填直接进入队列：空闲时立即发出，运行中排在队尾，可见、可删，只发一次。
         if (prefillRequest.autoSubmit) {
@@ -1482,7 +1483,7 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
             ...(presentation?.requiresVision ? { requiresVision: true } : {}),
             ...target,
             ...(target.canvasId === canvasId ? liveFocusSnapshot(extras) : { focusNodeIds: [], focusNodeOmittedCount: 0 }),
-            settings: currentRunSettings(),
+            settings: { ...currentRunSettings(), ...(presentation?.permissionMode ? { permissionMode: presentation.permissionMode } : {}) },
             status: "queued",
             createdAt: new Date().toISOString(),
         };
@@ -2986,6 +2987,10 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
                                         }}
                                         onSettings={() => {
                                             setSettingsSection(undefined);
+                                            setView("settings");
+                                        }}
+                                        onAppearance={() => {
+                                            setSettingsSection("appearance");
                                             setView("settings");
                                         }}
                                         onResetLayout={panelLayout.reset}

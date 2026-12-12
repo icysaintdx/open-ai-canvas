@@ -80,7 +80,18 @@ export function normalizePublicAppearance(value?: Partial<PublicAppearance> | nu
     const redeemPurchaseUrl = typeof value?.redeemPurchaseUrl === "string" ? safeAppearanceURL(value.redeemPurchaseUrl, "") : "";
     const canvas = { ...DEFAULT_CANVAS_APPEARANCE, ...value?.canvas };
     // 旧版本的助手名直接写成了上游品牌；读取时迁移，避免已有数据库继续把旧品牌显示在对话页。
-    if (canvas.agentName.trim() === "影策") canvas.agentName = DEFAULT_CANVAS_APPEARANCE.agentName;
+    if (canvas.agentName.includes("影策")) canvas.agentName = DEFAULT_CANVAS_APPEARANCE.agentName;
+    canvas.welcomeTitle = canvas.welcomeTitle.replaceAll("影策", "ISaint");
+    canvas.welcomeDescription = canvas.welcomeDescription.replaceAll("影策", "ISaint");
+    canvas.inputPlaceholder = canvas.inputPlaceholder.replaceAll("影策", "ISaint");
+    canvas.launcherLabel = canvas.launcherLabel.replaceAll("影策", "ISaint");
+    canvas.panelTitle = canvas.panelTitle.replaceAll("影策", "ISaint");
+    if (canvas.welcomeTitle.includes("灵感，慢慢成形") || canvas.welcomeTitle.includes("和 ISaint 让")) {
+        canvas.welcomeTitle = DEFAULT_CANVAS_APPEARANCE.welcomeTitle;
+    }
+    if (canvas.welcomeDescription.includes("和 ISaint 一起创作") || canvas.welcomeDescription.includes("和画布助手一起创作")) {
+        canvas.welcomeDescription = DEFAULT_CANVAS_APPEARANCE.welcomeDescription;
+    }
     return {
         ...DEFAULT_PUBLIC_APPEARANCE,
         ...value,

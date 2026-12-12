@@ -19,6 +19,8 @@ import { loadAssetsForUse, saveRemoteUserDataNow } from "@/services/user-data-sy
 import { canvasAssetHandoffIds } from "@/lib/canvas/canvas-asset-handoff";
 import { useEffectiveConfig } from "@/stores/use-config-store";
 import { createCanvasGenerationLiveProjectAdapter, registerCanvasGenerationLiveProject } from "@/services/canvas-generation-consumer";
+import { runBackendToolGenerationTask } from "@/services/api/generation-task";
+import { buildAutoExtendPlanPrompt, canvasContextForAutoExtend, fallbackAutoExtendPlan, parseAutoExtendPlan, type CanvasAutoExtendRequest } from "@/lib/canvas/canvas-auto-extend";
 import { getActiveUserScope } from "@/lib/user-scope";
 import { getResource, getResourceAccess, resolveResourceAccessURL, resourceFileUrl, resourceIdFromStorageKey, syncResourceToArkPrivateAsset } from "@/services/api/resources";
 import { uploadImage } from "@/services/image-storage";
@@ -77,7 +79,7 @@ import { CanvasReferencePickerBar, type CanvasReferencePickState } from "@/compo
 import { CanvasVideoDraftActions } from "@/components/canvas/canvas-video-draft-actions";
 import { handleListGenerate } from "./list-mode-generator";
 import { CanvasToolbar } from "@/components/canvas/canvas-toolbar";
-import { CanvasWorkflowPanel } from "@/components/canvas/canvas-workflow-panel";
+import { CanvasAutoExtendComposer } from "@/components/canvas/canvas-auto-extend-composer";
 import { useCanvasCreateCommands } from "@/components/canvas/use-canvas-create-commands";
 import { AssetPickerModal, assetPickerSelectionToInsertPayloads, type InsertAssetPayload } from "@/components/canvas/asset-picker-modal";
 import { getProject, listCharacters, type ProjectAsset } from "@/services/api/projects";
@@ -335,6 +337,7 @@ function CanvasViewportPage() {
     const [drawingNodeId, setDrawingNodeId] = useState<string | null>(null);
     const [stylePickerOpen, setStylePickerOpen] = useState(false);
     const [workflowPanelOpen, setWorkflowPanelOpen] = useState(false);
+    const [autoExtendBusy, setAutoExtendBusy] = useState(false);
     // 姿势库：null 表示未打开，position 为右键菜单落点，缺省插到视口中心。
     const [poseLibraryRequest, setPoseLibraryRequest] = useState<{ position?: Position } | null>(null);
     const [infoNodeId, setInfoNodeId] = useState<string | null>(null);
@@ -1079,6 +1082,7 @@ function CanvasViewportPage() {
 
     const {
         alignSelectedNodes,
+        applyAutoExtendPlan,
         autoArrangeCanvasNodes,
         arrangeSelectedNodes,
         spreadSelectedNodes,
@@ -1117,6 +1121,71 @@ function CanvasViewportPage() {
         setDialogNodeId,
         onNodesDeleted: handleNodesDeleted,
     });
+
+    const launchAutoExtend = useCallback(
+        async (request: CanvasAutoExtendRequest) => {
+            if (workspaceTeamId) {
+                void message.info("当前空间尚未开放自动延伸，请切换到个人空间后使用");
+                return;
+            }
+            const textModel = effectiveConfig.textModels.includes(effectiveConfig.textModel)
+                ? effectiveConfig.textModel
+                : effectiveConfig.textModels[0] || "";
+            if (!textModel) {
+                message.error("还没有可用的文本模型，请先在后台「供给与能力」里启用 DeepSeek 等文本模型");
+                return;
+            }
+            setWorkflowPanelOpen(false);
+            setAutoExtendBusy(true);
+            const currentNodes = nodesRef.current;
+            const context = canvasContextForAutoExtend(currentNodes, connectionsRef.current);
+            const prompt = buildAutoExtendPlanPrompt(request, context);
+            let plan = fallbackAutoExtendPlan(request);
+            let usedFallback = false;
+            try {
+                const reply = await runBackendToolGenerationTask({
+                    prompt,
+                    config: { ...effectiveConfig, model: textModel },
+                    messages: [{ role: "user", content: prompt }],
+                    tools: [],
+                    toolChoice: "auto",
+                    metadata: { source: "canvas-auto-extend" },
+                });
+                const parsed = parseAutoExtendPlan(reply.content);
+                plan = parsed || plan;
+                usedFallback = !parsed;
+            } catch (error) {
+                usedFallback = true;
+                message.warning(error instanceof Error ? `模型请求失败：${error.message}` : "模型请求失败，已使用本地骨架");
+            } finally {
+                setAutoExtendBusy(false);
+            }
+            const center = {
+                x: (size.width / 2 - viewport.x) / Math.max(0.01, viewport.k),
+                y: (size.height / 2 - viewport.y) / Math.max(0.01, viewport.k),
+            };
+            const selectedId = Array.from(selectedNodeIdsRef.current)[0];
+            const anchor = request.source === "continue"
+                ? currentNodes.find((node) => node.id === selectedId)
+                    || [...currentNodes].sort((left, right) => right.position.x - left.position.x)[0]
+                : undefined;
+            const origin = request.source === "continue" && currentNodes.length
+                ? {
+                      x: Math.max(...currentNodes.map((node) => node.position.x + node.width)) + 320,
+                      y: currentNodes.reduce((sum, node) => sum + node.position.y + node.height / 2, 0) / currentNodes.length,
+                  }
+                : center;
+            const count = applyAutoExtendPlan(plan, origin, anchor?.id);
+            if (!count) {
+                message.error("没有生成可落地的节点，请换一句更具体的设定重试");
+                return;
+            }
+            window.setTimeout(() => fitCanvasSelection(), 60);
+            message.success(`${usedFallback ? "已用本地骨架" : "已自动延伸"} ${count} 个节点：${plan.title}`);
+            setContextMenu(null);
+        },
+        [applyAutoExtendPlan, connectionsRef, effectiveConfig, fitCanvasSelection, message, nodesRef, selectedNodeIdsRef, size.height, size.width, viewport.k, viewport.x, viewport.y],
+    );
 
     const handleReplaceNodeReference = useCallback(
         (targetNodeId: string, oldReference: { id: string; nodeId?: string; label?: string; title?: string }, sourceNodeId: string) => {
@@ -3237,7 +3306,7 @@ function CanvasViewportPage() {
                             ) : null}
 
                             <CanvasStylePickerModal open={stylePickerOpen} value={activeStylePresetId} applying={styleApplying} onClose={() => setStylePickerOpen(false)} onSelect={selectCanvasStyle} />
-                            <CanvasWorkflowPanel open={workflowPanelOpen} onClose={() => setWorkflowPanelOpen(false)} />
+                            {!focusMode ? <CanvasAutoExtendComposer open={workflowPanelOpen} onOpenChange={setWorkflowPanelOpen} onSubmit={launchAutoExtend} busy={autoExtendBusy} /> : null}
 
                             <div className="relative flex min-h-0 min-w-0 flex-1">
                                 <div className="relative min-w-0 flex-1 overflow-clip">
@@ -4113,7 +4182,7 @@ function CanvasViewportPage() {
                             />
 
                             {canvasView === "assets" ? (
-                                <div className="canvas-asset-view-layer absolute bottom-0 left-0 right-0 top-[var(--canvas-topbar-h)] z-[var(--z-panel-floating)] flex min-h-0">
+                                <div className="canvas-asset-view-layer fixed bottom-0 left-0 right-0 top-[var(--canvas-topbar-h)] z-[var(--z-panel-floating)] flex min-h-0">
                                     <CanvasAssetView
                                         nodes={nodes}
                                         onLocate={locateAssetNode}

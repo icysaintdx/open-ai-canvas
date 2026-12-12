@@ -167,12 +167,21 @@ export function CanvasZoomControls({ scale, onScaleChange, onFitContent, onAutoA
                         <Grip />
                     </button>
                 )}
+                <button type="button" aria-label="适应画布" title="适应画布（Ctrl 2）" onClick={onFitContent}>
+                    <Focus />
+                </button>
+                <button type="button" aria-label="缩小画布" title="缩小（Ctrl −）" onClick={() => commitScale(liveScaleRef.current - 0.1)}>
+                    <Minus />
+                </button>
+                <button type="button" aria-label="放大画布" title="放大（Ctrl +）" onClick={() => commitScale(liveScaleRef.current + 0.1)}>
+                    <Plus />
+                </button>
                 {onHideNodeConnectionsChange && (
                     <button type="button" aria-label={connectionLabel} title={connectionLabel} aria-pressed={hideNodeConnections} onClick={() => onHideNodeConnectionsChange(!hideNodeConnections)}>
                         <CircleDashed />
                     </button>
                 )}
-                {(onAutoArrange || onHideNodeConnectionsChange) && <i className="canvas-view-divider" aria-hidden />}
+                <i className="canvas-view-divider" aria-hidden />
                 <button
                     ref={triggerRef}
                     type="button"

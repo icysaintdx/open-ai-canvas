@@ -23,9 +23,9 @@ type CanvasAppearance struct {
 
 func defaultCanvasAppearance() CanvasAppearance {
 	return CanvasAppearance{
-		AgentName: "画布助手", LauncherLabel: "Agent", PanelTitle: "画布助手",
-		WelcomeTitle:       "在这里，和{agentName}把灵感慢慢做成作品",
-		WelcomeDescription: "从一个想法开始，和{agentName}一起创作。",
+		AgentName: "ISaint 助手", LauncherLabel: "ISaint", PanelTitle: "ISaint 助手",
+		WelcomeTitle:       "在这里，让灵感慢慢长成作品",
+		WelcomeDescription: "从一个想法开始，把故事、人物和镜头铺到画布上。",
 		InputPlaceholder:   "输入操作指导；用 @ 引用画布节点，用 / 或 、 引用 Skills",
 		AvatarType:         "bundle",
 		AvatarClipStates: map[string]string{
@@ -61,9 +61,30 @@ func normalizeCanvasAppearance(value CanvasAppearance) (CanvasAppearance, error)
 			return value, BadAuthRequest("助手名称不能包含控制字符")
 		}
 	}
-	// 旧版本把上游品牌写进助手名；读取时迁移，避免已有站点继续显示旧品牌。
-	if value.AgentName == "影策" {
+	// 旧版本把上游品牌写进助手名和欢迎语；读取时迁移，避免已有站点继续显示旧品牌。
+	if strings.Contains(value.AgentName, "影策") {
 		value.AgentName = defaultCanvasAppearance().AgentName
+	}
+	if strings.Contains(value.LauncherLabel, "影策") {
+		value.LauncherLabel = defaultCanvasAppearance().LauncherLabel
+	}
+	if strings.Contains(value.PanelTitle, "影策") {
+		value.PanelTitle = defaultCanvasAppearance().PanelTitle
+	}
+	if strings.Contains(value.WelcomeTitle, "影策") {
+		value.WelcomeTitle = strings.ReplaceAll(value.WelcomeTitle, "影策", "ISaint")
+	}
+	if strings.Contains(value.WelcomeTitle, "灵感，慢慢成形") || strings.Contains(value.WelcomeTitle, "和 ISaint 让") {
+		value.WelcomeTitle = defaultCanvasAppearance().WelcomeTitle
+	}
+	if strings.Contains(value.WelcomeDescription, "影策") {
+		value.WelcomeDescription = strings.ReplaceAll(value.WelcomeDescription, "影策", "ISaint")
+	}
+	if strings.Contains(value.WelcomeDescription, "和 ISaint 一起创作") || strings.Contains(value.WelcomeDescription, "和画布助手一起创作") {
+		value.WelcomeDescription = defaultCanvasAppearance().WelcomeDescription
+	}
+	if strings.Contains(value.InputPlaceholder, "影策") {
+		value.InputPlaceholder = strings.ReplaceAll(value.InputPlaceholder, "影策", "ISaint")
 	}
 	if value.AvatarType != "orb" && value.AvatarType != "live2d" && value.AvatarType != "bundle" {
 		return value, BadAuthRequest("请选择有效的 Agent 形象类型")
