@@ -99,7 +99,7 @@
 当前锚点：
 
 - `isaint/integration`：`4fe851a0`（资产视图四周留白修复）
-- `vendor/upstream-batch1`：`d1853c5c`（8 个 PR）
+- `vendor/upstream-batch1`：`30132818`（8 个 PR + 本说明）
 - 生产源码：`/opt/yingce/src`，需同步到同一提交
 
 同步规则：
