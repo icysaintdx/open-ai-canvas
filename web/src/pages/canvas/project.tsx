@@ -370,6 +370,21 @@ function CanvasViewportPage() {
     // 画布 / 资产视图写在 URL 上，刷新和分享链接都能回到同一视图；专注模式只服务画布编辑。
     const canvasView: CanvasProjectView = searchParams.get("view") === "assets" && !focusMode ? "assets" : "canvas";
 
+    // 资产视图是整页浮层：锁住页面滚动，避免画布内容把文档撑宽后裁掉浮层右侧和底部。
+    useEffect(() => {
+        if (canvasView !== "assets") return;
+        const root = document.documentElement;
+        const body = document.body;
+        const previousRootOverflow = root.style.overflow;
+        const previousBodyOverflow = body.style.overflow;
+        root.style.overflow = "hidden";
+        body.style.overflow = "hidden";
+        return () => {
+            root.style.overflow = previousRootOverflow;
+            body.style.overflow = previousBodyOverflow;
+        };
+    }, [canvasView]);
+
     useEffect(() => {
         persistCanvasHideNodeConnections(hideNodeConnections);
     }, [hideNodeConnections]);
@@ -4184,7 +4199,7 @@ function CanvasViewportPage() {
 
                             {canvasView === "assets" && typeof document !== "undefined"
                                 ? createPortal(
-                                      <div className="canvas-asset-view-layer fixed bottom-0 left-0 right-0 top-[var(--canvas-topbar-h)] z-[var(--z-panel-floating)] flex min-h-0">
+                                      <div className="canvas-asset-view-layer fixed bottom-0 left-0 right-0 top-[var(--canvas-topbar-h)] z-[var(--z-panel-floating)] flex min-h-0 overflow-hidden">
                                           <CanvasAssetView
                                               nodes={nodes}
                                               onLocate={locateAssetNode}
