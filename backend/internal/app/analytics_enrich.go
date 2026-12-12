@@ -29,7 +29,11 @@ func (s *Service) estimateCallCost(log *model.ApiCallLog) {
 	if log.Billable {
 		cost = pricing.PerRequestMicros
 	}
-	cost += log.InputTokens * pricing.InputPerMillionMicros / 1_000_000
+	uncachedInputTokens := log.InputTokens - log.CachedTokens
+	if uncachedInputTokens < 0 {
+		uncachedInputTokens = 0
+	}
+	cost += uncachedInputTokens * pricing.InputPerMillionMicros / 1_000_000
 	cost += log.OutputTokens * pricing.OutputPerMillionMicros / 1_000_000
 	cost += log.CachedTokens * pricing.CachedPerMillionMicros / 1_000_000
 	cost += int64(log.MediaCount) * pricing.PerMediaMicros
@@ -116,6 +120,16 @@ func (s *Service) enrichAPICallLogPayload(log *model.ApiCallLog, payload map[str
 	if usageMetadata, ok := payload["usageMetadata"].(map[string]any); ok && log.Capability != "video" {
 		inputTokens, inputAvailable := firstInt64Value(usageMetadata, "promptTokenCount")
 		outputTokens, outputAvailable := firstInt64Value(usageMetadata, "candidatesTokenCount")
+		if log.Capability == "text" && outputTokens >= 0 {
+			thoughts := firstInt64(usageMetadata, "thoughtsTokenCount")
+			if thoughts > 0 && thoughts <= (1<<63-1)-outputTokens {
+				total, hasTotal := firstInt64Value(usageMetadata, "totalTokenCount")
+				if !hasTotal || !inputAvailable || total-inputTokens >= outputTokens+thoughts {
+					outputTokens += thoughts
+					outputAvailable = true
+				}
+			}
+		}
 		if inputAvailable {
 			log.InputTokens = inputTokens
 		}
@@ -158,6 +172,10 @@ func (s *Service) enrichAPICallLogPayload(log *model.ApiCallLog, payload map[str
 // prompt_tokens_details.cache_creation_input_tokens 与 cache_write_tokens。Anthropic 原生 usage 的
 // input_tokens 不含 cache_read_input_tokens 和 cache_creation_input_tokens，这里补齐成总输入。
 func applyTextTokenUsage(log *model.ApiCallLog, usage map[string]any) {
+	if isChatUsage(log) {
+		applyChatUsage(log, usage)
+		return
+	}
 	inputTokens, inputAvailable := firstInt64Value(usage, "input_tokens", "prompt_tokens")
 	outputTokens, outputAvailable := firstInt64Value(usage, "output_tokens", "completion_tokens")
 	if outputAvailable {
