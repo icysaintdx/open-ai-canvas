@@ -20,9 +20,11 @@
 
 ③ 生产环境
    /opt/yingce/src        源码
-   /opt/yingce/backend    后端二进制
+   /opt/yingce/backend    后端二进制 + migrate-sqlite-postgres
    /opt/yingce/web        前端静态文件
-   /opt/yingce/data       数据库、上传、OHLao token
+   /opt/yingce/data       连接配置、OHLao token、SQLite 回滚快照、上传
+   PostgreSQL 15          127.0.0.1:5432，业务主库
+   Redis 7                127.0.0.1:6379，限流/并发/租约/广播
 ```
 
 请求链路：
@@ -86,6 +88,7 @@
 - Sub2API 的部署与配置。
 - Nginx、systemd、证书、域名、端口。
 - 渠道初始化、token 写入、模型补齐脚本。
+- PostgreSQL / Redis 的安装、调参、迁移、备份与连接配置。
 - 密钥、备份、构建产物。
 
 这些统一放 `D:\isaint-platform` 或各自仓库，主仓只保留调用接口。
@@ -98,10 +101,11 @@
 
 当前锚点：
 
-- `isaint/integration`：`0baaba8d`（8 个 PR 批次 + 平台说明 + 锚点修正）
+- `isaint/integration`：`2a08d19f`（PostgreSQL 迁移 upsert 修复 + 回归测试）
 - `vendor/upstream-batch1`：`30132818`（8 个 PR + 本说明）
-- 生产源码：`/opt/yingce/src`，已同步到 `0baaba8d`
+- 生产源码：`/opt/yingce/src`，已同步到 `2a08d19f`
 - 生产后端/前端：2026-12-13 已部署本轮构建
+- 生产数据层：PostgreSQL 15 + Redis 7，已切库并验证写入
 
 同步规则：
 
@@ -121,13 +125,32 @@ cd backend
 go build -trimpath -o yingce-server ./cmd/server
 ```
 
-生产机没有 Go 时，在构建机交叉编译。生产库是 `mattn/go-sqlite3`，必须开 CGO：
+生产业务库已切到 PostgreSQL 15，连接由 `/opt/yingce/data/database.env` 注入。仓库仍保留 SQLite 驱动和迁移工具，生产构建继续使用 CGO：
 
 ```bash
 GOOS=linux GOARCH=amd64 CGO_ENABLED=1 go build -trimpath -buildvcs=false -o yingce-server ./cmd/server
 ```
 
-`CGO_ENABLED=0` 的产物启动即报 `go-sqlite3 requires cgo`，不要用于生产。
+`CGO_ENABLED=0` 的产物无法运行 SQLite 模式，也无法运行 `migrate-sqlite-postgres`；生产构建和迁移工具都不要用。
+
+### 数据库
+
+生产使用系统级 PostgreSQL 15 和 Redis 7，均只监听 `127.0.0.1`。`yingce.service` 同时加载：
+
+```text
+EnvironmentFile=-/opt/yingce/data/ohlao.env
+EnvironmentFile=-/opt/yingce/data/database.env
+```
+
+`database.env` 关键项：
+
+```text
+CANVAS_DATABASE_DRIVER=postgres
+DATABASE_URL=postgres://yingce:<password>@127.0.0.1:5432/yingce?sslmode=disable
+REDIS_URL=redis://:<password>@127.0.0.1:6379/0
+```
+
+SQLite → PostgreSQL 迁移工具在 `backend/cmd/migrate-sqlite-postgres`，要 CGO=1 编译。完整部署、迁移、备份和回滚步骤见 `D:\isaint-platform\deploy\postgresql-redis.md`。
 
 ### 前端
 
