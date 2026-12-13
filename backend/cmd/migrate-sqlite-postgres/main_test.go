@@ -161,3 +161,51 @@ func TestMigrationDependencyOrder(t *testing.T) {
 		}
 	}
 }
+
+func TestSeedRowsAreUpsertedFromSource(t *testing.T) {
+	open := func() *gorm.DB {
+		t.Helper()
+		db, err := database.Open(database.Config{Driver: "sqlite", DSN: t.TempDir() + "/seed-upsert.db"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		connection, err := db.DB()
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = connection.Close() })
+		if err := db.AutoMigrate(&model.IDSequence{}, &model.MCPServerTemplate{}); err != nil {
+			t.Fatal(err)
+		}
+		return db
+	}
+	source, target := open(), open()
+	if err := source.Create(&model.IDSequence{Name: "id:ATTEMPT", Value: 4}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := source.Create(&model.MCPServerTemplate{ID: "builtin-github", Definition: `{"source":true}`, Published: false}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := target.Create(&model.IDSequence{Name: "id:ATTEMPT", Value: 0}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := target.Create(&model.MCPServerTemplate{ID: "builtin-github", Definition: `{"seed":true}`, Published: true}).Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, migration := range migrations() {
+		if migration.name != "id_sequences" && migration.name != "mcp_server_templates" {
+			continue
+		}
+		if count, err := migration.run(source, target, true); err != nil || count != 1 {
+			t.Fatalf("%s upsert: %d rows, %v", migration.name, count, err)
+		}
+	}
+	var sequence model.IDSequence
+	if err := target.First(&sequence, "name = ?", "id:ATTEMPT").Error; err != nil || sequence.Value != 4 {
+		t.Fatalf("sequence not overwritten from source: value=%d err=%v", sequence.Value, err)
+	}
+	var template model.MCPServerTemplate
+	if err := target.First(&template, "id = ?", "builtin-github").Error; err != nil || template.Definition != `{"source":true}` || template.Published {
+		t.Fatalf("template not overwritten from source: %+v err=%v", template, err)
+	}
+}

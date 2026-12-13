@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -17,6 +16,7 @@ import (
 	"yingce/backend/internal/model"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 	"gorm.io/gorm/logger"
 	"gorm.io/gorm/schema"
 )
@@ -154,6 +154,13 @@ func migrateTable[T any](name string) tableMigration {
 	return tableMigration{
 		name: name,
 		run: func(source *gorm.DB, target *gorm.DB, copyRows bool) (int, error) {
+			statement := &gorm.Statement{DB: source}
+			if err := statement.Parse(new(T)); err != nil {
+				return 0, err
+			}
+			if len(statement.Schema.PrimaryFields) == 0 {
+				return 0, fmt.Errorf("表 %s 必须有主键", statement.Schema.Table)
+			}
 			primaryKey, err := primaryKeyColumn[T](source)
 			if err != nil {
 				return 0, err
@@ -166,7 +173,32 @@ func migrateTable[T any](name string) tableMigration {
 				return 0, err
 			}
 			if copyRows && len(sourceRows) > 0 {
-				if err := target.CreateInBatches(&sourceRows, 100).Error; err != nil {
+				columns := make([]clause.Column, 0, len(statement.Schema.PrimaryFields))
+				updates := make([]string, 0, len(statement.Schema.Fields))
+				for _, field := range statement.Schema.PrimaryFields {
+					columns = append(columns, clause.Column{Name: field.DBName})
+				}
+				for _, field := range statement.Schema.Fields {
+					if field.DBName == "" || field.PrimaryKey || !field.Updatable {
+						continue
+					}
+					updates = append(updates, field.DBName)
+				}
+				create := target
+				if len(columns) > 0 {
+					// Schema migrations seed a few built-in rows (MCP templates,
+					// prompt templates, workbench tools, ID sequences). Upserting
+					// lets source rows win while preserving any extra seeds that
+					// are newer than the SQLite source.
+					onConflict := clause.OnConflict{Columns: columns}
+					if len(updates) > 0 {
+						onConflict.DoUpdates = clause.AssignmentColumns(updates)
+					} else {
+						onConflict.DoNothing = true
+					}
+					create = create.Clauses(onConflict)
+				}
+				if err := create.CreateInBatches(&sourceRows, 100).Error; err != nil {
 					return 0, err
 				}
 			}
@@ -175,8 +207,20 @@ func migrateTable[T any](name string) tableMigration {
 			if err := target.Order(primaryKey).Find(&targetRows).Error; err != nil {
 				return 0, err
 			}
-			if !equivalent(reflect.ValueOf(sourceRows), reflect.ValueOf(targetRows)) {
-				return 0, errors.New("源数据与目标数据逐字段核对不一致")
+			targetByKey := make(map[string]T, len(targetRows))
+			for _, row := range targetRows {
+				key := primaryKeyValue(statement.Schema.PrimaryFields, reflect.ValueOf(row))
+				targetByKey[key] = row
+			}
+			for _, sourceRow := range sourceRows {
+				key := primaryKeyValue(statement.Schema.PrimaryFields, reflect.ValueOf(sourceRow))
+				targetRow, ok := targetByKey[key]
+				if !ok {
+					return 0, fmt.Errorf("目标表 %s 缺少主键 %s", name, key)
+				}
+				if !equivalent(reflect.ValueOf(sourceRow), reflect.ValueOf(targetRow)) {
+					return 0, fmt.Errorf("表 %s 主键 %s 源数据与目标数据逐字段核对不一致", name, key)
+				}
 			}
 			return len(sourceRows), nil
 		},
