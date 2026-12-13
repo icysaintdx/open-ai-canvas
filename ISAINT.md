@@ -101,9 +101,9 @@
 
 当前锚点：
 
-- `isaint/integration`：`2a08d19f`（PostgreSQL 迁移 upsert 修复 + 回归测试）
+- `isaint/integration`：`a19eb72f`（PostgreSQL 迁移 upsert 修复 + 回归测试）
 - `vendor/upstream-batch1`：`30132818`（8 个 PR + 本说明）
-- 生产源码：`/opt/yingce/src`，已同步到 `2a08d19f`
+- 生产源码：`/opt/yingce/src`，已同步到 `a19eb72f`
 - 生产后端/前端：2026-12-13 已部署本轮构建
 - 生产数据层：PostgreSQL 15 + Redis 7，已切库并验证写入
 
