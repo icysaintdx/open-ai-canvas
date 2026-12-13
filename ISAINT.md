@@ -24,7 +24,7 @@
    /opt/yingce/web        前端静态文件
    /opt/yingce/data       连接配置、OHLao token、SQLite 回滚快照、上传
    PostgreSQL 15          127.0.0.1:5432，业务主库
-   Redis 7                127.0.0.1:6379，限流/并发/租约/广播
+   Redis 7                127.0.0.1:6379，限流/并发/租约/广播，AOF everysec
 ```
 
 请求链路：
@@ -103,9 +103,9 @@
 
 - `isaint/integration` 代码锚点：`2a08d19f`（PostgreSQL 迁移 upsert 修复 + 回归测试；后续文档提交在其上）
 - `vendor/upstream-batch1`：`30132818`（8 个 PR + 本说明）
-- 生产源码：`/opt/yingce/src`，已同步到 `2a08d19f`
+- 生产源码：`/opt/yingce/src`，已同步到 `13093f43`
 - 生产后端/前端：2026-12-13 已部署本轮构建
-- 生产数据层：PostgreSQL 15 + Redis 7，已切库并验证写入
+- 生产数据层：PostgreSQL 15 + Redis 7（AOF everysec），已切库并验证写入
 
 同步规则：
 
