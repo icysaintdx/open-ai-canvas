@@ -103,7 +103,7 @@
 
 - `isaint/integration` 代码锚点：`2a08d19f`（PostgreSQL 迁移 upsert 修复 + 回归测试；后续文档提交在其上）
 - `vendor/upstream-batch1`：`30132818`（8 个 PR + 本说明）
-- 生产源码：`/opt/yingce/src`，已同步到 `13093f43`
+- 生产源码：`/opt/yingce/src`，已同步到 `origin/isaint/integration`；代码锚点 `2a08d19f`，文档/配置提交以分支 tip 为准
 - 生产后端/前端：2026-12-13 已部署本轮构建
 - 生产数据层：PostgreSQL 15 + Redis 7（AOF everysec），已切库并验证写入
 
