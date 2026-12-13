@@ -55,12 +55,15 @@ export type AgentAvatarPreset = {
     accent: string;
 };
 
+/** 内置形象走静态缓存；带版本号，避免浏览器/边缘节点继续用旧的 MIME 错误响应。 */
+const PRESET_ASSET_VERSION = "20261213";
+
 /** 内置卡通形象：静态 WebP + CSS 轻微呼吸，不依赖上传动画包。 */
 export const AGENT_AVATAR_PRESETS: AgentAvatarPreset[] = [
-    { id: "bluefox", label: "蓝狐", description: "蓝发兽耳少女，清爽活泼", image: "/doll/presets/bluefox.webp", accent: "#5d8df5" },
-    { id: "orangecat", label: "橘猫管家", description: "戴领结的圆脸橘猫，稳重机灵", image: "/doll/presets/orangecat.webp", accent: "#e48b3a" },
-    { id: "robot", label: "小绿机器人", description: "绿色圆头机器人，轻量可靠", image: "/doll/presets/robot.webp", accent: "#37b56b" },
-    { id: "whitefox", label: "白狐少年", description: "白发狐耳少年，安静温柔", image: "/doll/presets/whitefox.webp", accent: "#9aa4b2" },
+    { id: "bluefox", label: "蓝狐", description: "蓝发兽耳少女，清爽活泼", image: `/doll/presets/bluefox.webp?v=${PRESET_ASSET_VERSION}`, accent: "#5d8df5" },
+    { id: "orangecat", label: "橘猫管家", description: "戴领结的圆脸橘猫，稳重机灵", image: `/doll/presets/orangecat.webp?v=${PRESET_ASSET_VERSION}`, accent: "#e48b3a" },
+    { id: "robot", label: "小绿机器人", description: "绿色圆头机器人，轻量可靠", image: `/doll/presets/robot.webp?v=${PRESET_ASSET_VERSION}`, accent: "#37b56b" },
+    { id: "whitefox", label: "白狐少年", description: "白发狐耳少年，安静温柔", image: `/doll/presets/whitefox.webp?v=${PRESET_ASSET_VERSION}`, accent: "#9aa4b2" },
 ];
 
 export function agentAvatarPreset(id: string) {

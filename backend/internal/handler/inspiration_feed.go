@@ -22,6 +22,20 @@ func RegisterInspirationFeedRoutes(r *gin.RouterGroup, svc *service.Service) {
 		}
 		ok(c, feed)
 	})
+	// 灵感上新封面统一由服务端拉取并缓存，避免国内访客浏览器直连 GitHub / 外部图床。
+	r.GET("/public/inspirations/image", func(c *gin.Context) {
+		if !enforceRateLimit(c, "public-inspiration-image:"+c.ClientIP(), 600, time.Minute) {
+			return
+		}
+		path, contentType, err := svc.PublicImageCache(c.Request.Context(), c.Query("url"))
+		if err != nil {
+			failService(c, err)
+			return
+		}
+		c.Header("Cache-Control", "public, max-age=2592000, immutable")
+		c.Header("Content-Type", contentType)
+		c.File(path)
+	})
 	r.GET("/admin/settings/inspiration-feed", func(c *gin.Context) {
 		user, err := currentUser(c, svc)
 		if err != nil {

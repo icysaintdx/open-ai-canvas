@@ -26,11 +26,17 @@ export type InspirationCatalog = {
     loadedAt: number;
 };
 
+const CATALOG_ASSET_VERSION = "20261213";
+
 const CATALOG_SOURCES: { key: InspirationSourceId; file: string }[] = [
     { key: "seedance", file: "/inspirations/seedance.json" },
     { key: "haohaoxue", file: "/inspirations/haohaoxue.json" },
     { key: "youmind", file: "/inspirations/youmind.json" },
 ];
+
+function versionedFile(path: string): string {
+    return `${path}?v=${CATALOG_ASSET_VERSION}`;
+}
 
 let pending: Promise<InspirationCatalog> | null = null;
 
@@ -69,6 +75,12 @@ function isWebLink(value: string | undefined, httpsOnly = false) {
     }
 }
 
+/** 上新条目的封面走本站缓存接口，访客不再直连 GitHub / 图床。 */
+function imageProxyURL(value: string): string {
+    if (!/^https?:\/\//i.test(value)) return value;
+    return `/api/public/inspirations/image?url=${encodeURIComponent(value)}`;
+}
+
 /** 静态目录已有的条目以静态目录为准（带人工译审和本地缩略图），上新只补目录里没有的。 */
 function mergeFeed(entriesBySource: Map<InspirationSourceId, CreationInspiration[]>, feed: InspirationFeed | null, labelsOf: (sourceId: InspirationSourceId) => Record<string, string>) {
     if (!feed?.enabled) return;
@@ -82,7 +94,7 @@ function mergeFeed(entriesBySource: Map<InspirationSourceId, CreationInspiration
             title: entry.title,
             // 与静态目录一致：没有中文摘要时用分类名做描述。
             description: entry.description || (entry.category ? (labelsOf(sourceId)[entry.category] ?? "") : ""),
-            image: entry.image,
+            image: imageProxyURL(entry.image),
             mode: entry.mode,
             prompt: entry.prompt,
             sourceId,
@@ -98,9 +110,9 @@ function mergeFeed(entriesBySource: Map<InspirationSourceId, CreationInspiration
 
 async function buildCatalog(): Promise<InspirationCatalog> {
     const [manifest, feed, ...packs] = await Promise.all([
-        fetchJson<CatalogManifest>("/inspirations/manifest.json").catch(() => ({ sources: {} }) as CatalogManifest),
+        fetchJson<CatalogManifest>(versionedFile("/inspirations/manifest.json")).catch(() => ({ sources: {} }) as CatalogManifest),
         loadFeed(),
-        ...CATALOG_SOURCES.map((source) => fetchJson<unknown>(source.file).then((payload) => readEntries(payload, source.file))),
+        ...CATALOG_SOURCES.map((source) => fetchJson<unknown>(versionedFile(source.file)).then((payload) => readEntries(payload, source.file))),
     ]);
 
     const entriesBySource = new Map<InspirationSourceId, CreationInspiration[]>();

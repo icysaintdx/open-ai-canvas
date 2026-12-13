@@ -58,7 +58,7 @@ export function PromptLibraryBrowser({
         let cancelled = false;
         setLoading(true);
         setError("");
-        void fetch(`${basePath}/prompt-library/index.json`)
+        void fetch(`${basePath}/prompt-library/index.json?v=20261213`)
             .then((response) => {
                 if (!response.ok) throw new Error(`HTTP ${response.status}`);
                 return response.json() as Promise<PromptLibraryIndex>;
@@ -66,7 +66,7 @@ export function PromptLibraryBrowser({
             .then(async (value) => {
                 const result = await Promise.all(
                     value.categories.map(async (category) => {
-                        const response = await fetch(`${basePath}/prompt-library/${category.file}`);
+                        const response = await fetch(`${basePath}/prompt-library/${category.file}?v=20261213`);
                         if (!response.ok) return [] as PromptLibraryItem[];
                         const list = (await response.json()) as PromptLibraryItem[];
                         return Array.isArray(list) ? list : [];
