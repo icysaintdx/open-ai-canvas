@@ -36,7 +36,7 @@ var (
 // 满血/特惠/官转/管转等质量档保留在键里（前台以标签展示），避免把价差几倍的线路合并成一个价。
 func aggregateKeyOf(capability, billingMode, modelKey, displayName string) string {
 	name := strings.TrimSpace(displayName)
-	if name == "" {
+	if aggregatePlaceholderName(name) {
 		name = strings.TrimSpace(modelKey)
 	}
 	name = aggregateCallNumberPattern.ReplaceAllString(name, "")
