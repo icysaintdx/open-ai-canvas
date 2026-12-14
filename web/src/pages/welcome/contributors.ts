@@ -10,4 +10,6 @@ const contributorAvatarModules = import.meta.glob("../../../../assets/user-*", {
 
 export type { WelcomeContributor } from "./contributors-parse";
 
-export const welcomeContributors = parseContributors(readmeMarkdown, (avatarPath) => contributorAvatarModules[`../../../../${avatarPath}`]);
+const normalizedReadmeMarkdown = readmeMarkdown.replaceAll("影策", "ISaint");
+
+export const welcomeContributors = parseContributors(normalizedReadmeMarkdown, (avatarPath) => contributorAvatarModules[`../../../../${avatarPath}`]);

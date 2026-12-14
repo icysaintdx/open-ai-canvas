@@ -239,6 +239,7 @@ func (c *pluginRuntime) bootstrapBuiltInPlugins() error {
 	}
 	bundledManifests := append(bundledWorkflowPluginManifests(), bundledPaymentPluginManifests()...)
 	bundledManifests = append(bundledManifests, bundledSMSPluginManifests()...)
+	bundledManifests = append(bundledManifests, bundledProtocolPluginManifests()...)
 	for _, bundled := range bundledManifests {
 		builtInIDs[bundled.Metadata.ID] = struct{}{}
 		if existing, exists := byID[bundled.Metadata.ID]; exists && existing.PackagePath != "" && isSystemPaymentPluginID(bundled.Metadata.ID) {
@@ -270,7 +271,7 @@ func (c *pluginRuntime) bootstrapBuiltInPlugins() error {
 		if _, systemPayment := systemPaymentPolicies[bundled.Metadata.ID]; systemPayment {
 			source = PluginOriginSystem
 		}
-		if isSystemSMSPluginID(bundled.Metadata.ID) {
+		if isSystemSMSPluginID(bundled.Metadata.ID) || isSystemProtocolPluginID(bundled.Metadata.ID) {
 			source = PluginOriginSystem
 		}
 		record.UpdatedAt = now
@@ -511,7 +512,7 @@ func (c *pluginRuntime) reload() error {
 			plugins[id] = record
 			continue
 		}
-		adapters, loadErr := protocol.LoadInstalledProviders(record.Raw, nil)
+		adapters, loadErr := protocol.LoadInstalledProviders(record.Raw, systemProtocolResolver(record.Source))
 		if loadErr != nil {
 			record.Metadata.Enabled = false
 			record.Metadata.UnavailableReason = loadErr.Error()

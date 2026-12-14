@@ -266,6 +266,14 @@ func protocolAuthUsesSecretKey(auth protocol.ManifestAuth) bool {
 }
 
 func protocolRequestURL(baseURL string, spec protocol.RequestSpec) (string, error) {
+	if spec.DirectPath {
+		base := strings.TrimRight(strings.TrimSpace(baseURL), "/")
+		path := strings.TrimSpace(spec.Path)
+		if path == "" || !strings.HasPrefix(path, "/") {
+			return "", fmt.Errorf("直拼路径必须是绝对路径")
+		}
+		return appendProtocolQuery(base+path, spec.Query)
+	}
 	if !spec.OriginPath {
 		return appendProtocolQuery(apiURL(baseURL, spec.Path), spec.Query)
 	}

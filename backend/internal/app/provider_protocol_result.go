@@ -150,7 +150,7 @@ func finishProtocolAdapterResult(ctx context.Context, input canvasGenerationInpu
 	if !ok {
 		return finishProtocolResult(ctx, input.Config, input.Mode, taskID, result, pollPolicy)
 	}
-	spec, err := resultAdapter.BuildResult(ctx, protocol.PollContext{BaseURL: input.Config.BaseURL, Model: request.Model, Request: request, TaskID: taskID})
+	spec, err := resultAdapter.BuildResult(ctx, protocol.PollContext{BaseURL: input.Config.BaseURL, Model: request.Model, Request: request, TaskID: taskID, Result: result})
 	if err != nil {
 		return nil, err
 	}
@@ -285,14 +285,23 @@ func protocolResultHasOutput(mode string, result *protocol.Result) bool {
 	case "text":
 		return strings.TrimSpace(result.Text) != ""
 	case "image":
-		return len(result.Images) > 0
+		return protocolMediaHasSource(result.Images)
 	case "video":
-		return len(result.Videos) > 0
+		return protocolMediaHasSource(result.Videos)
 	case "audio":
-		return len(result.Audios) > 0
+		return protocolMediaHasSource(result.Audios)
 	default:
 		return false
 	}
+}
+
+func protocolMediaHasSource(items []protocol.MediaReference) bool {
+	for _, item := range items {
+		if strings.TrimSpace(item.URL) != "" || strings.TrimSpace(item.DataURL) != "" {
+			return true
+		}
+	}
+	return false
 }
 
 func protocolMediaBytes(ctx context.Context, config providerConfig, reference protocol.MediaReference) ([]byte, string, error) {

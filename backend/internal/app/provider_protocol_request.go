@@ -356,6 +356,12 @@ func protocolRequestBody(ctx context.Context, config providerConfig, spec protoc
 		return bytes.NewReader(body.Bytes()), writer.FormDataContentType(), nil
 	case "application/octet-stream":
 		switch value := spec.Body.(type) {
+		case protocol.RawMediaBody:
+			data, mimeType, err := protocolMediaBytes(ctx, config, value.Reference)
+			if err != nil {
+				return nil, "", fmt.Errorf("读取原始媒体请求体失败：%w", err)
+			}
+			return bytes.NewReader(data), defaultString(mimeType, contentType), nil
 		case []byte:
 			return bytes.NewReader(value), contentType, nil
 		case string:

@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"sort"
+	"strconv"
 	"strings"
 
 	"yingce/backend/internal/model"
@@ -40,14 +41,34 @@ type channelModelsPayload struct {
 type channelModelItem struct {
 	ID                     string                        `json:"id"`
 	Name                   string                        `json:"name"`
+	Aliases                []string                      `json:"aliases"`
+	Kind                   string                        `json:"kind"`
 	DisplayName            string                        `json:"display_name"`
+	DisplayNameCamel       string                        `json:"displayName"`
 	ModelType              string                        `json:"model_type"`
+	ModelTypeCamel         string                        `json:"modelType"`
 	SupportedEndpointTypes []string                      `json:"supported_endpoint_types"`
 	DefaultParameters      channelModelCatalogParameters `json:"default_parameters"`
 	Options                channelModelCatalogOptions    `json:"options"`
+	GenerationSpec         channelModelGenerationSpec    `json:"generationSpec"`
+	DurationSeconds        []int                         `json:"durationSeconds"`
+	Resolutions            []string                      `json:"resolutions"`
+	Ratios                 []string                      `json:"ratios"`
+	ReferenceImageLimit    int                           `json:"referenceImageLimit"`
+	ReferenceVideoLimit    int                           `json:"referenceVideoLimit"`
+	ReferenceAudioLimit    int                           `json:"referenceAudioLimit"`
 	SupportsImages         *bool                         `json:"supports_images"`
 	MinImages              *int                          `json:"min_images"`
 	MaxImages              *int                          `json:"max_images"`
+}
+
+type channelModelGenerationSpec struct {
+	DefaultDuration   int      `json:"defaultDuration"`
+	DefaultResolution string   `json:"defaultResolution"`
+	DefaultRatio      string   `json:"defaultRatio"`
+	Durations         []int    `json:"durations"`
+	Resolutions       []string `json:"resolutions"`
+	Ratios            []string `json:"ratios"`
 }
 
 type channelModelCatalogParameters struct {
@@ -137,6 +158,12 @@ func (s *Service) FetchChannelModelCatalog(ctx context.Context, actor *model.Use
 	}
 
 	target := apiURL(baseURL, "/models")
+	// 微象这类网关的 Base URL 是 /api/v1/openapi 形式，API 版本在 /openapi 之下，
+	// 不能再按 OpenAI 习惯补 /v1，否则会拼成 /openapi/v1/models。
+	openAPIBase := strings.HasSuffix(strings.ToLower(strings.TrimRight(baseURL, "/")), "/openapi")
+	if openAPIBase {
+		target = strings.TrimRight(baseURL, "/") + "/models"
+	}
 	if apiFormat == "gemini" {
 		if !strings.HasSuffix(strings.ToLower(baseURL), "/v1beta") {
 			baseURL += "/v1beta"
@@ -166,6 +193,10 @@ func (s *Service) FetchChannelModelCatalog(ctx context.Context, actor *model.Use
 			request.Header.Set("Authorization", "Bearer "+apiKey)
 		}
 		ApplyOutboundHeaders(request, headers)
+		// 微象 /api/v1/openapi 目录要求合同版本头；渠道自定义头优先。
+		if openAPIBase && request.Header.Get("X-Weixiang-Contract") == "" {
+			request.Header.Set("X-Weixiang-Contract", "2")
+		}
 
 		// 只代理固定的模型目录 GET；用户密钥仅用于本次请求，不写入数据库或日志。
 		data, _, err := doBinary(request)
@@ -187,6 +218,11 @@ func (s *Service) FetchChannelModelCatalog(ctx context.Context, actor *model.Use
 		}
 		pageItems := payload.Data
 		if apiFormat == "gemini" {
+			pageItems = payload.Models
+		}
+		if pageItems == nil && len(payload.Models) > 0 {
+			// 微象等新媒体任务网关在 /models 返回 {models:[...]}；该数组仍按
+			// OpenAI 兼容目录处理，不改变分页与鉴权路径。
 			pageItems = payload.Models
 		}
 		if pageItems == nil {
@@ -224,29 +260,63 @@ func (s *Service) FetchChannelModelCatalog(ctx context.Context, actor *model.Use
 	seen := make(map[string]bool, len(items))
 	catalog := make([]ChannelModelCatalogItem, 0, len(items))
 	for _, item := range items {
-		name := strings.TrimPrefix(strings.TrimSpace(firstNonEmpty(item.ID, item.Name)), "models/")
+		name := strings.TrimPrefix(strings.TrimSpace(firstNonEmpty(item.ID, item.Name, firstAlias(item.Aliases))), "models/")
 		if name == "" || seen[name] {
 			continue
 		}
 		seen[name] = true
+		defaultAspectRatio := firstNonEmpty(item.DefaultParameters.AspectRatio, item.GenerationSpec.DefaultRatio)
+		defaultDuration := firstNonEmpty(item.DefaultParameters.DurationSeconds, intString(item.GenerationSpec.DefaultDuration))
+		defaultResolution := firstNonEmpty(item.DefaultParameters.Resolution, item.GenerationSpec.DefaultResolution)
+		aspectRatios := item.Options.AspectRatio
+		if len(aspectRatios) == 0 && len(item.GenerationSpec.Ratios) > 0 {
+			aspectRatios = catalogOptionsFromStrings(item.GenerationSpec.Ratios)
+		} else if len(aspectRatios) == 0 && len(item.Ratios) > 0 {
+			aspectRatios = catalogOptionsFromStrings(item.Ratios)
+		}
+		durations := item.Options.DurationSeconds
+		if len(durations) == 0 {
+			if len(item.GenerationSpec.Durations) > 0 {
+				durations = catalogOptionsFromInts(item.GenerationSpec.Durations)
+			} else if len(item.DurationSeconds) > 0 {
+				durations = catalogOptionsFromInts(item.DurationSeconds)
+			}
+		}
+		resolutions := item.Options.Resolution
+		if len(resolutions) == 0 && len(item.GenerationSpec.Resolutions) > 0 {
+			resolutions = catalogOptionsFromStrings(item.GenerationSpec.Resolutions)
+		} else if len(resolutions) == 0 && len(item.Resolutions) > 0 {
+			resolutions = catalogOptionsFromStrings(item.Resolutions)
+		}
+		modelType := normalizeCatalogModelType(firstNonEmpty(item.ModelType, item.ModelTypeCamel, item.Kind))
+		supportsImages := item.SupportsImages
+		maxImages := item.MaxImages
+		if supportsImages == nil && item.ReferenceImageLimit > 0 {
+			value := true
+			supportsImages = &value
+		}
+		if maxImages == nil && item.ReferenceImageLimit > 0 {
+			value := item.ReferenceImageLimit
+			maxImages = &value
+		}
 		catalog = append(catalog, ChannelModelCatalogItem{
 			ID:                     name,
-			DisplayName:            strings.TrimSpace(item.DisplayName),
-			ModelType:              normalizeCatalogModelType(item.ModelType),
+			DisplayName:            strings.TrimSpace(firstNonEmpty(item.DisplayName, item.DisplayNameCamel)),
+			ModelType:              modelType,
 			SupportedEndpointTypes: normalizeCatalogEndpointTypes(item.SupportedEndpointTypes),
 			DefaultParameters: ChannelModelCatalogDefaultParameters{
-				AspectRatio:     strings.TrimSpace(item.DefaultParameters.AspectRatio),
-				DurationSeconds: strings.TrimSpace(item.DefaultParameters.DurationSeconds),
-				Resolution:      strings.TrimSpace(item.DefaultParameters.Resolution),
+				AspectRatio:     strings.TrimSpace(defaultAspectRatio),
+				DurationSeconds: strings.TrimSpace(defaultDuration),
+				Resolution:      strings.TrimSpace(defaultResolution),
 			},
 			Options: ChannelModelCatalogOptions{
-				AspectRatio:     normalizeCatalogOptions(item.Options.AspectRatio),
-				DurationSeconds: normalizeCatalogOptions(item.Options.DurationSeconds),
-				Resolution:      normalizeCatalogOptions(item.Options.Resolution),
+				AspectRatio:     normalizeCatalogOptions(aspectRatios),
+				DurationSeconds: normalizeCatalogOptions(durations),
+				Resolution:      normalizeCatalogOptions(resolutions),
 			},
-			SupportsImages: item.SupportsImages,
+			SupportsImages: supportsImages,
 			MinImages:      item.MinImages,
-			MaxImages:      item.MaxImages,
+			MaxImages:      maxImages,
 		})
 	}
 	sort.Slice(catalog, func(left int, right int) bool {
@@ -266,6 +336,43 @@ func normalizeCatalogModelType(value string) string {
 	default:
 		return ""
 	}
+}
+
+func firstAlias(values []string) string {
+	for _, value := range values {
+		if strings.TrimSpace(value) != "" {
+			return strings.TrimSpace(value)
+		}
+	}
+	return ""
+}
+
+func intString(value int) string {
+	if value <= 0 {
+		return ""
+	}
+	return strconv.Itoa(value)
+}
+
+func catalogOptionsFromStrings(values []string) []ChannelModelCatalogOption {
+	options := make([]ChannelModelCatalogOption, 0, len(values))
+	for _, value := range values {
+		value = strings.TrimSpace(value)
+		if value != "" {
+			options = append(options, ChannelModelCatalogOption{Value: value})
+		}
+	}
+	return options
+}
+
+func catalogOptionsFromInts(values []int) []ChannelModelCatalogOption {
+	options := make([]ChannelModelCatalogOption, 0, len(values))
+	for _, value := range values {
+		if value > 0 {
+			options = append(options, ChannelModelCatalogOption{Value: strconv.Itoa(value)})
+		}
+	}
+	return options
 }
 
 func normalizeCatalogOptions(options []ChannelModelCatalogOption) []ChannelModelCatalogOption {

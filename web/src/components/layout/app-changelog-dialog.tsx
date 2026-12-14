@@ -9,6 +9,8 @@ import { useAppearanceStore } from "@/stores/use-appearance-store";
 import { updateAnnouncementVersion } from "@/lib/update-announcement";
 import { UpdateAnnouncementContent } from "./update-announcement-content";
 
+const changelogMarkdown = __APP_CHANGELOG__.replaceAll("影策", "ISaint");
+
 export function AppChangelogDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
     const { t } = useTranslation();
     const reducedMotion = useReducedMotion();
@@ -67,7 +69,7 @@ export function AppChangelogDialog({ open, onClose }: { open: boolean; onClose: 
                             code: ({ children }) => <code className="app-changelog-code">{children}</code>,
                         }}
                     >
-                        {__APP_CHANGELOG__}
+                        {changelogMarkdown}
                     </ReactMarkdown>
                 )}
             </div>

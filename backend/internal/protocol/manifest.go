@@ -227,6 +227,30 @@ func (a metadataAdapter) BuildResult(ctx context.Context, c PollContext) (Reques
 	return adapter.BuildResult(ctx, c)
 }
 
+func (a metadataAdapter) UploadKinds() []string {
+	uploader, ok := a.delegate.(MediaUploadAdapter)
+	if !ok {
+		return nil
+	}
+	return uploader.UploadKinds()
+}
+
+func (a metadataAdapter) BuildUpload(ctx context.Context, c RequestContext, media MediaReference) (RequestSpec, error) {
+	uploader, ok := a.delegate.(MediaUploadAdapter)
+	if !ok {
+		return RequestSpec{}, fmt.Errorf("protocol %s has no upload operation", a.metadata.ID)
+	}
+	return uploader.BuildUpload(ctx, c, media)
+}
+
+func (a metadataAdapter) ParseUpload(ctx context.Context, body []byte) (string, error) {
+	uploader, ok := a.delegate.(MediaUploadAdapter)
+	if !ok {
+		return "", fmt.Errorf("protocol %s has no upload operation", a.metadata.ID)
+	}
+	return uploader.ParseUpload(ctx, body)
+}
+
 func (a metadataAdapter) BuildAgent(ctx context.Context, c AgentRequestContext) (RequestSpec, error) {
 	adapter, ok := a.delegate.(AgentAdapter)
 	if !ok {

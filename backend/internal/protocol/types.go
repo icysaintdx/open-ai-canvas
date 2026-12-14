@@ -132,12 +132,18 @@ type PollContext struct {
 	Request  GenerationRequest
 	TaskID   string
 	Metadata map[string]any
+	// Result 是最近一次 poll 解析出的上游结果，仅供 ResultAdapter 在下载前读取
+	// 上游给的素材标识（如 assetId）；不参与协议请求模板。
+	Result *Result
 }
 
 type RequestSpec struct {
-	Method      string              `json:"method"`
-	Path        string              `json:"path"`
-	OriginPath  bool                `json:"originPath,omitempty"`
+	Method     string `json:"method"`
+	Path       string `json:"path"`
+	OriginPath bool   `json:"originPath,omitempty"`
+	// DirectPath 表示 Base URL 已是完整 API 前缀，Path 直接拼在 Base URL 后面；
+	// 不再按 OpenAI 习惯补 /v1。用于 /api/v1/openapi 这类非标准前缀的网关。
+	DirectPath  bool                `json:"directPath,omitempty"`
 	ContentType string              `json:"contentType"`
 	Headers     map[string]string   `json:"headers,omitempty"`
 	Query       map[string][]string `json:"query,omitempty"`
@@ -151,6 +157,12 @@ type RequestFilePart struct {
 	Filename  string         `json:"filename,omitempty"`
 	MIMEType  string         `json:"mimeType,omitempty"`
 	Reference MediaReference `json:"reference"`
+}
+
+// RawMediaBody 让宿主协议适配器把一份平台素材作为原始字节请求体发送。
+// 宿主在发请求前读取 URL/DataURL，插件只负责声明目标素材，不直接接触网络。
+type RawMediaBody struct {
+	Reference MediaReference
 }
 
 type CreateResult struct {
