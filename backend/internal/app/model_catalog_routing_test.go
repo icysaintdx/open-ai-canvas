@@ -8,6 +8,13 @@ import (
 	"yingce/backend/internal/model"
 )
 
+func setCatalogModeForTest(t *testing.T, svc *Service, mode string) {
+	t.Helper()
+	if _, err := svc.UpdateModelCatalogDisplayMode(&model.User{ID: "admin", Role: model.UserRoleAdmin}, mode); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestModelCatalogChannelIgnoresLegacyFrontendFlag(t *testing.T) {
 	svc, db, _, _ := creationTestService(t)
 	product := seedAgentLogicalImageModel(t, svc, db)

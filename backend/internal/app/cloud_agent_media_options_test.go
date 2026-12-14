@@ -179,6 +179,7 @@ func TestCloudAgentImageDraftKeepsCanonicalModelAndImageOptions(t *testing.T) {
 func TestCloudAgentLogicalImageOptionsKeepSupportedQualityAndRejectInvalidValues(t *testing.T) {
 	s, db, a := agentMediaFixture(t)
 	logical := seedAgentLogicalImageModel(t, s, db)
+	setCatalogModeForTest(t, s, ModelCatalogDisplayModeProduct)
 	a.Mode, a.LogicalModelID, a.ChannelID, a.ChannelModelKey = "image", logical.ID, "", ""
 	a.Duration, a.VideoGenerateAudio, a.ReferenceNodeIDs = 0, nil, nil
 	a.Size, a.Quality, a.ImageResolution = "16:9", "high", "2k"

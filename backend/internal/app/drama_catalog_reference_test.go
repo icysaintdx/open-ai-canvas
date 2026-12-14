@@ -11,9 +11,7 @@ import (
 
 func TestDramaTextCatalogReturnsEachModelsConfiguredIcon(t *testing.T) {
 	service, db, _, _ := creationTestService(t)
-	features := defaultFeatureAvailability()
-	features.FrontendModelsEnabled = true
-	saveAdmissionFeatures(t, service, features)
+	setCatalogModeForTest(t, service, ModelCatalogDisplayModeChannel)
 	if err := db.Model(&model.ChannelModel{}).Where("id = ?", "cm").Update("icon", "openai").Error; err != nil {
 		t.Fatal(err)
 	}
@@ -38,6 +36,19 @@ func TestDramaTextCatalogReturnsEachModelsConfiguredIcon(t *testing.T) {
 		case option.Choice.ChannelID == "channel" && option.Choice.ModelKey == "text-test":
 			directIcon = option.Icon
 		case option.Choice.LogicalModelID == logical.ID:
+			t.Fatal("channel mode exposed a product")
+		}
+	}
+	setCatalogModeForTest(t, service, ModelCatalogDisplayModeProduct)
+	catalog, err = service.DramaModelCatalog("user")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, option := range catalog.Options["text"] {
+		if option.Choice.ChannelID == "channel" && option.Choice.ModelKey == "text-test" {
+			t.Fatal("product mode duplicated a covered SKU")
+		}
+		if option.Choice.LogicalModelID == logical.ID {
 			logicalIcon = option.Icon
 		}
 	}

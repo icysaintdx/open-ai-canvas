@@ -105,9 +105,11 @@ func TestProtocolTextMultimodalGeminiTaskRouting(t *testing.T) {
 		{name: "frontend_models_off_direct", frontend: false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			features := defaultFeatureAvailability()
-			features.FrontendModelsEnabled = tc.frontend
-			saveAdmissionFeatures(t, svc, features)
+			mode := ModelCatalogDisplayModeChannel
+			if tc.frontend {
+				mode = ModelCatalogDisplayModeProduct
+			}
+			setCatalogModeForTest(t, svc, mode)
 			config := map[string]any{}
 			logicalID := logical.ID
 			if !tc.frontend {
