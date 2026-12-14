@@ -180,7 +180,9 @@ test("admin navigation keeps one sidebar entry per page inside collapsible group
 test("high impact feature shutdowns require confirmation", async () => {
     const source = await Bun.file(new URL("../src/pages/admin/components/feature-availability-panel.tsx", import.meta.url)).text();
     expect(source).toContain('title: "关闭用户积分功能？"');
-    expect(source).toContain('title: "关闭前台模型功能？"');
+    const models = await Bun.file(new URL("../src/pages/admin/logical-models/logical-models-page.tsx", import.meta.url)).text();
+    expect(models).toContain('"切回渠道模式？"');
+    expect(models).toContain("onOk: () => switchDisplayMode(");
     expect(source).toContain("onChange={requestFeatureChange}");
 });
 

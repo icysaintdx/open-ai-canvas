@@ -395,7 +395,16 @@ export default function LogicalModelsPage() {
                         size="small"
                         value={displayMode}
                         disabled={switchingMode || loading}
-                        onChange={(value) => void switchDisplayMode(value as ModelCatalogDisplayMode)}
+                        onChange={(value) => {
+                            if (value === displayMode || switchingMode) return;
+                            modal.confirm({
+                                title: value === "channel" ? "切回渠道模式？" : "切换到商品模式？",
+                                content: "切换后立即生效，使用旧目录的用户可能需要重新选择模型。",
+                                okText: "确认切换",
+                                cancelText: "取消",
+                                onOk: () => switchDisplayMode(value as ModelCatalogDisplayMode),
+                            });
+                        }}
                         options={[
                             { label: "渠道模式", value: "channel" },
                             { label: "商品模式", value: "product" },
