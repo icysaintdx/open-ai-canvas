@@ -7,7 +7,7 @@ import { assertCurrentUserSession, captureUserSession, isUserSessionInvalidated,
 import { CANVAS_STORE_KEY, flushCanvasStorePersistence, useCanvasStore, withCanvasStorePersistenceSuppressed } from "@/stores/canvas/use-canvas-store";
 import { CANVAS_HISTORY_STORE_KEY, useCanvasHistoryStore } from "@/stores/canvas/use-canvas-history-store";
 import { ASSET_STORE_KEY, flushAssetStorePersistence, useAssetStore, withAssetStorePersistenceSuppressed } from "@/stores/use-asset-store";
-import { CONFIG_STORE_KEY, defaultConfig, normalizeConfigSnapshot, useConfigStore, type ModelCapability, type ModelChannel } from "@/stores/use-config-store";
+import { CONFIG_STORE_KEY, defaultConfig, normalizeConfigSnapshot, PUBLIC_MODEL_CATALOG_ID, useConfigStore, type ModelCapability, type ModelChannel } from "@/stores/use-config-store";
 import { CREATION_PREFERENCES_STORE_KEY, useCreationPreferencesStore } from "@/stores/use-creation-preferences-store";
 import { defaultModelCapabilityConfig, STANDARD_IMAGE_SIZE_VALUES, type ModelCapabilityConfig } from "@/lib/model-capabilities";
 import { isTextWire } from "@/lib/model-protocols";
@@ -210,15 +210,77 @@ export function refreshSystemChannels(): Promise<void> {
 function modelCatalogChannels(catalog: ModelCatalogResponse): ModelChannel[] {
     if (catalog.source === "system") {
         if (!Array.isArray(catalog.channels)) throw new Error("模型目录响应缺少系统渠道列表");
-        return systemChannelModelChannels(catalog.channels);
+        // 只有后台把展示形态切成 product 时才注入商品渠道；channel 模式完全走历史路径。
+        const products = catalog.displayMode === "product" && Array.isArray(catalog.models) ? catalog.models : [];
+        const channels = systemChannelModelChannels(catalog.channels, new Set(products.map((product) => product.id)));
+        const managed = logicalModelChannel(products);
+        return managed ? [managed, ...channels] : channels;
     }
     throw new Error("模型目录响应来源无效");
 }
 
-// 系统渠道模型转换为前端配置格式
-export function systemChannelModelChannels(channels: PublicChannelCatalog[]): ModelChannel[] {
+// 已发布商品（逻辑模型）投影为前端的一个虚拟渠道：前台一个商品聚合多条线路，
+// 请求时只携带 logicalModelId，由后台按人工优先级/权重选择线路并计费。
+export function logicalModelChannel(products: PublicLogicalModel[]): ModelChannel | undefined {
+    if (!products.length) return undefined;
+    const seen = new Set<string>();
+    const costs = products
+        .filter((product) => product.available !== false)
+        .map((product) => {
+            // 同名商品（如图片/视频同名）用能力后缀区分，保证渠道内模型名唯一。
+            const base = product.name.trim();
+            let model = base;
+            if (seen.has(base)) {
+                let index = 2;
+                model = `${base}（${product.capability}）`;
+                while (seen.has(model)) model = `${base}（${product.capability}${index++}）`;
+            }
+            seen.add(model);
+            return {
+                model,
+                displayName: product.name,
+                channelLabel: product.name,
+                tags: [],
+                description: product.description,
+                icon: product.icon || "",
+                capability: product.capability as ModelCapability,
+                pricePolicy: product.pricePolicy,
+                billingMode: product.billingMode,
+                unitPriceMicrocredits: product.unitPriceMicrocredits,
+                inputTokenPriceMicrocredits: product.inputPriceMicrocredits,
+                outputTokenPriceMicrocredits: product.outputPriceMicrocredits,
+                cachedTokenPriceMicrocredits: product.cachedPriceMicrocredits,
+                cacheWriteTokenPriceMicrocredits: product.cacheWritePriceMicrocredits,
+                capabilityConfig: projectLogicalCapability(product.capabilitySpec, product.defaultOptions || {}),
+                logicalModelId: product.id,
+                logicalCapabilitySpec: product.capabilitySpec,
+                logicalCapabilityProfiles: product.capabilityProfiles,
+                logicalPriceTiers: product.priceTiers,
+                defaultOptions: product.defaultOptions,
+                sortOrder: product.sortOrder,
+                available: product.available,
+            };
+        });
+    if (!costs.length) return undefined;
+    return {
+        id: PUBLIC_MODEL_CATALOG_ID,
+        name: "平台模型",
+        sortOrder: -1,
+        baseUrl: `/api/${PUBLIC_MODEL_CATALOG_ID}`,
+        apiKey: "system",
+        apiFormat: "openai",
+        scope: "system" as const,
+        enabled: true,
+        models: costs.map((cost) => cost.model),
+        modelAliases: {},
+        modelCosts: costs,
+    };
+}
+
+// 系统渠道模型转换为前端配置格式；已被已发布商品接管的渠道 SKU 不再单独露出，避免前台同模型并列。
+export function systemChannelModelChannels(channels: PublicChannelCatalog[], publishedProductIDs?: Set<string>): ModelChannel[] {
     return channels.map((channel) => {
-        const availableModels = channel.models.filter((m) => m.available);
+        const availableModels = channel.models.filter((m) => m.available && !(m.coveredByLogicalModelId && publishedProductIDs?.has(m.coveredByLogicalModelId)));
         return {
             id: channel.id,
             name: channel.displayName,

@@ -94,7 +94,19 @@ export type AdminLogicalModel = PublicLogicalModel & {
     revisionVersion: number;
     configurationError?: string;
     availabilityError?: string;
+    /** 自动聚合生成的商品：默认停用，人工确认后上架。 */
+    autoManaged?: boolean;
+    /** 自动同步线路：上游新增同名线路时自动追加，不改人工优先级/权重。 */
+    autoSyncRoutes?: boolean;
     routes: AdminLogicalRoute[];
+};
+
+export type LogicalModelAggregateResult = {
+    created: number;
+    createdIds: string[];
+    routesAdded: number;
+    updatedIds: string[];
+    unchanged: number;
 };
 
 /**
@@ -132,7 +144,25 @@ export type LogicalModelMutation = {
     capabilitySpec: CapabilitySpec;
     defaultOptions: Record<string, unknown>;
     routes: Array<{ channelModelId: string; enabled: boolean; priority: number; weight: number }>;
+    /** 省略时保持原值。 */
+    autoSyncRoutes?: boolean;
 };
+
+/** 按归一化模型名+能力把启用的渠道 SKU 自动聚合成商品：新建的默认停用待确认，已有的只追加线路。 */
+export function aggregateAdminLogicalModels(signal?: AbortSignal) {
+    return http.post<LogicalModelAggregateResult>("/admin/logical-models/aggregate", {}, { signal });
+}
+
+export type ModelCatalogDisplayMode = "channel" | "product";
+
+/** 前台选择器形态：channel=一级渠道（历史形态）；product=一级模型商品，二级售卖方式。 */
+export function getAdminModelCatalogDisplayMode(signal?: AbortSignal) {
+    return http.get<{ setting: { mode: ModelCatalogDisplayMode } }>("/admin/settings/model-catalog", { signal });
+}
+
+export function updateAdminModelCatalogDisplayMode(mode: ModelCatalogDisplayMode) {
+    return http.patch<{ setting: { mode: ModelCatalogDisplayMode } }>("/admin/settings/model-catalog", { mode });
+}
 
 export type RouteSimulationResult = {
     productMatch: { matched: boolean; reasons?: string[] };
@@ -210,6 +240,8 @@ export type PublicChannelModel = {
     availability?: PublicChannelModelAvailability;
     /** 仅视频模型：挂参考视频的请求是否按带参考视频价格另计费。 */
     referenceVideoBilling?: boolean;
+    /** 已被已发布商品接管的渠道 SKU：前台由商品统一露出，后台仍可见。 */
+    coveredByLogicalModelId?: string;
 };
 
 export type PublicChannelModelAvailability = {
@@ -249,6 +281,8 @@ export type PublicChannelModelPriceTier = {
 
 export type ModelCatalogResponse = {
     source: ModelCatalogSource;
+    /** channel=一级渠道（历史形态）；product=一级模型商品（后台系统设置切换）。 */
+    displayMode?: "channel" | "product";
     models?: PublicLogicalModel[];
     channels?: PublicChannelCatalog[];
     displayGroupOrder?: string[];

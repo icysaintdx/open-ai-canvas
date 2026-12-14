@@ -2,7 +2,7 @@ import { Alert, App, Button, Form, Grid, Input, InputNumber, Segmented, Switch, 
 import { AdminModal } from "@/pages/admin/ui/overlays";
 import type { FormInstance } from "antd";
 import type { ColumnsType } from "antd/es/table";
-import { Archive, FlaskConical, GitBranch, Layers3, Pencil, Plus, Search, SlidersHorizontal } from "lucide-react";
+import { Archive, FlaskConical, GitBranch, Layers3, Pencil, Plus, Search, SlidersHorizontal, Sparkles } from "lucide-react";
 import { useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 
@@ -17,14 +17,18 @@ import { listAdminChannels } from "@/services/api/auth";
 import { listAdminChannelModels, type ChannelModel } from "@/services/api/wallet";
 import { Select } from "@/components/ui/base/select";
 import {
+    aggregateAdminLogicalModels,
     createAdminLogicalModel,
     deleteAdminLogicalModel,
+    getAdminModelCatalogDisplayMode,
     listAdminLogicalModels,
     simulateAdminLogicalModel,
     updateAdminLogicalModel,
+    updateAdminModelCatalogDisplayMode,
     type AdminLogicalModel,
     type CapabilitySpec,
     type LogicalModelMutation,
+    type ModelCatalogDisplayMode,
     type ModelRequestIntent,
     type RouteSimulationResult,
 } from "@/services/api/logical-models";
@@ -64,6 +68,7 @@ type LogicalModelFormValues = {
     capabilitySpec: CapabilitySpec;
     defaultOptions: Record<string, unknown>;
     routes: RouteRuleRow[];
+    autoSyncRoutes?: boolean;
 };
 export default function LogicalModelsPage() {
     const { message, modal } = App.useApp();
@@ -91,6 +96,9 @@ export default function LogicalModelsPage() {
     const [simulationIntent, setSimulationIntent] = useState<ModelRequestIntent>();
     const [simulationResult, setSimulationResult] = useState<RouteSimulationResult>();
     const [simulating, setSimulating] = useState(false);
+    const [aggregating, setAggregating] = useState(false);
+    const [displayMode, setDisplayMode] = useState<ModelCatalogDisplayMode>("channel");
+    const [switchingMode, setSwitchingMode] = useState(false);
     const [modelForm] = Form.useForm<LogicalModelFormValues>();
     const modelEnabled = Form.useWatch("enabled", modelForm) !== false;
     const modelCapability = Form.useWatch("capability", modelForm) || "image";
@@ -100,7 +108,8 @@ export default function LogicalModelsPage() {
     const reload = async () => {
         setLoading(true);
         try {
-            const [modelResult, firstChannelPage] = await Promise.all([listAdminLogicalModels(), listAdminChannels({ page: 1, pageSize: 100 })]);
+            const [modelResult, firstChannelPage, catalogMode] = await Promise.all([listAdminLogicalModels(), listAdminChannels({ page: 1, pageSize: 100 }), getAdminModelCatalogDisplayMode().catch(() => null)]);
+            if (catalogMode?.setting?.mode) setDisplayMode(catalogMode.setting.mode);
             const remainingChannelPages = await Promise.all(Array.from({ length: Math.max(0, Math.ceil(firstChannelPage.total / firstChannelPage.pageSize) - 1) }, (_, index) => listAdminChannels({ page: index + 2, pageSize: firstChannelPage.pageSize })));
             const channels = [firstChannelPage, ...remainingChannelPages].flatMap((result) => result.channels);
             const channelModelResults = await Promise.all(channels.map((channel) => listAdminChannelModels(channel.id)));
@@ -205,9 +214,39 @@ export default function LogicalModelsPage() {
         try {
             await updateAdminLogicalModel(item.id, logicalModelPayload({ ...logicalModelToForm(item), enabled: !item.enabled }));
             await reload();
-            message.success(item.enabled ? "前台模型已停用" : "前台模型已启用");
+            message.success(item.enabled ? "前台模型已停用" : item.autoManaged ? "商品已确认上架" : "前台模型已启用");
         } catch (error) {
             message.error(error instanceof Error ? error.message : "更新模型状态失败");
+        }
+    };
+
+    const switchDisplayMode = async (mode: ModelCatalogDisplayMode) => {
+        if (mode === displayMode || switchingMode) return;
+        setSwitchingMode(true);
+        try {
+            const result = await updateAdminModelCatalogDisplayMode(mode);
+            setDisplayMode(result.setting.mode);
+            message.success(mode === "product" ? "已切换到商品形态：创建端一级显示官方模型名" : "已切回渠道形态：创建端一级仍按渠道分组");
+        } catch (error) {
+            message.error(error instanceof Error ? error.message : "切换前台展示形态失败");
+        } finally {
+            setSwitchingMode(false);
+        }
+    };
+
+    const runAggregate = async () => {
+        setAggregating(true);
+        try {
+            const result = await aggregateAdminLogicalModels();
+            await reload();
+            const parts = [`新建 ${result.created} 个（停用待确认）`];
+            if (result.updatedIds?.length) parts.push(`${result.updatedIds.length} 个追加/刷新了线路`);
+            if (result.unchanged) parts.push(`${result.unchanged} 个未变化`);
+            message.success(`自动聚合完成：${parts.join("，")}`);
+        } catch (error) {
+            message.error(error instanceof Error ? error.message : "自动聚合失败");
+        } finally {
+            setAggregating(false);
         }
     };
 
@@ -325,12 +364,29 @@ export default function LogicalModelsPage() {
                             {kind === "image" ? "渠道图片参数" : "渠道视频参数"}
                         </Link>
                     ))}
+                    <Button icon={<Sparkles className="size-4" />} loading={aggregating} onClick={() => void runAggregate()}>
+                        自动聚合商品
+                    </Button>
                     <Button type="primary" icon={<Plus className="size-4" />} onClick={() => openModel()}>
                         新增模型
                     </Button>
                 </>
             }
         >
+            <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md border border-border bg-muted/20 px-3 py-2 text-xs text-foreground/60">
+                <span className="font-medium text-foreground/70">创建端展示形态</span>
+                <Segmented
+                    size="small"
+                    value={displayMode}
+                    disabled={switchingMode}
+                    onChange={(value) => void switchDisplayMode(value as ModelCatalogDisplayMode)}
+                    options={[
+                        { label: "渠道模式", value: "channel" },
+                        { label: "商品模式", value: "product" },
+                    ]}
+                />
+                <span className="text-foreground/45">{displayMode === "product" ? "一级=官方模型名，二级=按秒 / 按条·满血 等售卖方式；被商品接管的渠道仍可在「渠道与模型」查看" : "保持既有形态：一级=渠道，二级=渠道内模型；商品只作为数据源，不影响创建端"}</span>
+            </div>
             <AdminDataTable
                 toolbar={
                     <Input
@@ -465,6 +521,14 @@ export default function LogicalModelsPage() {
                         children: (
                             <>
                                 <EditorSection icon={<GitBranch className="size-4" />} title="供应线路">
+                                    {editingModel?.autoManaged && (
+                                        <div className="mb-3 flex items-center justify-between gap-3 rounded-md border border-dashed border-border px-3 py-2 text-xs text-foreground/60">
+                                            <span>自动聚合商品：开启后上游出现同名新线路时自动追加（优先级/权重取 100，不改动你手工设置的线路）。</span>
+                                            <Form.Item name="autoSyncRoutes" label="自动同步线路" valuePropName="checked" className="mb-0 shrink-0">
+                                                <Switch size="small" />
+                                            </Form.Item>
+                                        </div>
+                                    )}
                                     <RouteFields channelModels={modelChannelModels} channelNames={channelNames} channelEnabled={channelEnabled} form={modelForm} capability={modelCapability} />
                                 </EditorSection>
                                 <EditorSection title="系统规格价格">
@@ -697,11 +761,11 @@ function RouteFields({
 }
 
 function logicalModelStatusTag(item: AdminLogicalModel) {
-    if (!item.enabled) return <AdminStatusBadge label="已停用" tone="neutral" />;
+    if (!item.enabled) return item.autoManaged ? <AdminStatusBadge label="待确认上架" tone="warning" title="自动聚合生成，核对能力与线路后启用" /> : <AdminStatusBadge label="已停用" tone="neutral" />;
     if (item.configurationError) return <AdminStatusBadge label="能力配置需调整" tone="warning" title={item.configurationError} />;
     if (item.availabilityError) return <AdminStatusBadge label="线路价格需调整" tone="warning" title={item.availabilityError} />;
     if (!item.available) return <AdminStatusBadge label="暂无可用线路" tone="warning" />;
-    return <AdminStatusBadge label="可用" tone="success" />;
+    return <AdminStatusBadge label={item.autoManaged ? "可用（自动）" : "可用"} tone="success" />;
 }
 
 function PricingFields() {
@@ -743,6 +807,7 @@ function logicalModelToForm(item: AdminLogicalModel): LogicalModelFormValues {
         capabilitySpec: item.capabilitySpec,
         defaultOptions: item.defaultOptions,
         routes: (item.routes || []).map((route) => ({ channelModelId: route.channelModelId, enabled: route.enabled, priority: route.priority, weight: route.weight })),
+        autoSyncRoutes: item.autoSyncRoutes,
     };
 }
 
@@ -765,6 +830,7 @@ function logicalModelPayload(values: LogicalModelFormValues, sourceSpecs: Capabi
         capabilitySpec,
         defaultOptions: sanitizeDefaults(capabilitySpec, values.defaultOptions),
         routes: values.routes.map((route) => ({ ...route, priority: route.priority || 0, weight: route.weight || 0 })),
+        ...(values.autoSyncRoutes === undefined ? {} : { autoSyncRoutes: values.autoSyncRoutes }),
     };
 }
 

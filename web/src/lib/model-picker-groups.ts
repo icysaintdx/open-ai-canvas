@@ -31,7 +31,9 @@ export function groupModelsForPicker(config: AiConfig, options: string[]): Model
     const groups = new Map<string, ModelPickerGroup>();
     for (const channel of config.channels) {
         const models = options.filter((value) => resolveModelChannel(config, value).id === channel.id);
-        const directModels = models.filter((value) => isDirectSystemModel(config, value));
+        // 平台商品（已发布逻辑模型）与直连系统模型一样按展示名归入商品分组；
+        // 商品内部的多条线路由后台路由，前台只露出一项。
+        const directModels = models.filter((value) => isDirectSystemModel(config, value) || channel.id === PUBLIC_MODEL_CATALOG_ID);
         for (const value of directModels) {
             const cost = channel.modelCosts?.find((item) => item.model === modelOptionName(value));
             const label = cost?.displayName?.trim() || "未分类";
