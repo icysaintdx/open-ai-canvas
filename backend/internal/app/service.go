@@ -84,6 +84,7 @@ type Service struct {
 	supplierSnapshotMu       sync.Mutex
 	supplierSnapshot         *SupplierSnapshot
 	supplierSnapshotAt       time.Time
+	supplierAutoSyncMinutes  int
 	skills                   *skills.Service
 	tools                    *tools.Service
 	prompts                  *prompts.Service
@@ -225,6 +226,7 @@ func (s *Service) StartWorker() {
 	s.startConsumptionReportWorker()
 	s.startFeishuFeedbackWorker()
 	s.startDatabaseBackupWorker()
+	s.startOHLaoSupplierAutoSync()
 	go s.syncAgentSessionLimit()
 	s.runWorkerLoop(func(ctx context.Context) {
 		ticker := time.NewTicker(3 * time.Second)

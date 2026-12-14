@@ -6,12 +6,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"os"
 	"sort"
+	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"yingce/backend/internal/model"
@@ -20,6 +21,10 @@ import (
 const (
 	SupplierSourceOHLao = "ohlao"
 	supplierSnapshotTTL = 30 * time.Second
+	// ohlaoSupplierAutoSyncMinutes 控制「供给与能力」页自动同步 OHLao 的频率，
+	// 可用环境变量 OHLAO_SYNC_INTERVAL_MINUTES 覆盖。
+	ohlaoSupplierAutoSyncMinutes = 10
+	ohlaoCNYPerUSD               = 7.3
 )
 
 // SupplierSnapshot 是路由侧使用的规范化上游供给快照。
@@ -30,6 +35,30 @@ type SupplierSnapshot struct {
 	BaseURL      string                    `json:"baseUrl"`
 	Channels     []SupplierChannelSnapshot `json:"channels"`
 	ChannelCount int                       `json:"channelCount"`
+	// ModelPlaza 是 OHLao 模型广场的全量明细（渠道 × 分组 × 模型），只在内存快照里保留，不落数据库。
+	ModelPlaza             []SupplierPlazaModel `json:"modelPlaza,omitempty"`
+	ModelPlazaCount        int                  `json:"modelPlazaCount"`
+	ModelPlazaGroupCount   int                  `json:"modelPlazaGroupCount"`
+	ModelPlazaSyncedAt     *time.Time           `json:"modelPlazaSyncedAt,omitempty"`
+	AutoSyncIntervalMinutes int                 `json:"autoSyncIntervalMinutes"`
+}
+
+// SupplierPlazaModel 一行 = 上游渠道 × 分组 × 模型，字段口径与 OHLao 模型广场一致。
+type SupplierPlazaModel struct {
+	ChannelName     string  `json:"channelName"`
+	GroupName       string  `json:"groupName"`
+	ModelName       string  `json:"modelName"`
+	Category        string  `json:"category"`
+	BillingKind     string  `json:"billingKind"`
+	BillingMode     string  `json:"billingMode"`
+	DirectPrice     string  `json:"directPrice,omitempty"`
+	ModelRatio      float64 `json:"modelRatio"`
+	GroupRatio      float64 `json:"groupRatio"`
+	InputPrice      float64 `json:"inputPrice"`
+	OutputPrice     float64 `json:"outputPrice"`
+	ModelPrice      float64 `json:"modelPrice"`
+	PerRequestPrice float64 `json:"perRequestPrice"`
+	Description     string  `json:"description,omitempty"`
 }
 
 type SupplierChannelSnapshot struct {
@@ -115,12 +144,170 @@ type ohlaoChannel struct {
 	Monitor      bool     `json:"monitor_enabled"`
 }
 
-type ohlaoRate struct {
-	ChannelID       uint    `json:"channel_id"`
-	ModelName       string  `json:"model_name"`
-	Ratio           float64 `json:"ratio"`
-	CompletionRatio float64 `json:"completion_ratio"`
-	Description     string  `json:"description"`
+// ohlaoPlazaRow 对应 OHLao GET /api/ohlao/upstream-models 的单行（Go 字段名即 JSON 键）。
+type ohlaoPlazaRow struct {
+	ID              uint    `json:"ID"`
+	ChannelName     string  `json:"ChannelName"`
+	GroupName       string  `json:"GroupName"`
+	ModelName       string  `json:"ModelName"`
+	Description     string  `json:"Description"`
+	Category        string  `json:"Category"`
+	BillingKind     string  `json:"BillingKind"`
+	BillingMode     string  `json:"BillingMode"`
+	BillingExpr     string  `json:"BillingExpr"`
+	ModelRatio      float64 `json:"ModelRatio"`
+	InputPrice      float64 `json:"InputPrice"`
+	OutputPrice     float64 `json:"OutputPrice"`
+	PerRequestPrice float64 `json:"PerRequestPrice"`
+	ModelPrice      float64 `json:"ModelPrice"`
+	PricingJSON     string  `json:"PricingJSON"`
+}
+
+func fetchOHLaoModelPlaza(ctx context.Context, baseURL, token string) ([]SupplierPlazaModel, error) {
+	var payload struct {
+		Data struct {
+			Items []ohlaoPlazaRow `json:"items"`
+			Total int             `json:"total"`
+		} `json:"data"`
+	}
+	// OHLao 列表接口的 limit 上限是 2000，超过会被重置成 500。
+	if err := getOHLaoJSON(ctx, baseURL, "/api/ohlao/upstream-models?limit=2000", token, &payload); err != nil {
+		return nil, err
+	}
+	out := make([]SupplierPlazaModel, 0, len(payload.Data.Items))
+	for _, row := range payload.Data.Items {
+		if strings.TrimSpace(row.ModelName) == "" {
+			continue
+		}
+		groupRatio := ohlaoPricingGroupRatio(row.PricingJSON)
+		item := SupplierPlazaModel{
+			ChannelName:     strings.TrimSpace(row.ChannelName),
+			GroupName:       strings.TrimSpace(row.GroupName),
+			ModelName:       strings.TrimSpace(row.ModelName),
+			Category:        row.Category,
+			BillingKind:     row.BillingKind,
+			BillingMode:     row.BillingMode,
+			ModelRatio:      row.ModelRatio,
+			GroupRatio:      groupRatio,
+			InputPrice:      row.InputPrice,
+			OutputPrice:     row.OutputPrice,
+			ModelPrice:      row.ModelPrice,
+			PerRequestPrice: row.PerRequestPrice,
+			Description:     row.Description,
+		}
+		if len(item.Description) > 160 {
+			item.Description = item.Description[:160]
+		}
+		item.DirectPrice = supplierPlazaDirectPrice(row, groupRatio)
+		out = append(out, item)
+	}
+	return out, nil
+}
+
+func ohlaoPricingGroupRatio(raw string) float64 {
+	if strings.TrimSpace(raw) == "" {
+		return 0
+	}
+	var pricing struct {
+		GroupRatio float64 `json:"group_ratio"`
+	}
+	if json.Unmarshal([]byte(raw), &pricing) != nil {
+		return 0
+	}
+	return pricing.GroupRatio
+}
+
+// supplierPlazaDirectPrice 和 OHLao 模型广场的「直价」同一口径：
+// 按次价 > 每请求价 > 输入/输出 Token 价 > 简单表达式（u("x") * 系数）> 倍率 × 2。
+func supplierPlazaDirectPrice(row ohlaoPlazaRow, groupRatio float64) string {
+	if groupRatio <= 0 {
+		groupRatio = 1
+	}
+	money := func(value float64, digits int) string {
+		return "¥" + strconv.FormatFloat(value, 'f', digits, 64)
+	}
+	switch {
+	case row.ModelPrice > 0:
+		unit := "次"
+		if strings.EqualFold(strings.TrimSpace(row.BillingMode), "per_second") {
+			unit = "秒"
+		}
+		return fmt.Sprintf("直价 %s / %s", money(row.ModelPrice, 4), unit)
+	case row.PerRequestPrice > 0:
+		return fmt.Sprintf("直价 %s / 请求", money(row.PerRequestPrice, 4))
+	case row.InputPrice > 0 || row.OutputPrice > 0:
+		return fmt.Sprintf("直价 输入 %s / 输出 %s 每百万", money(row.InputPrice*1e6, 4), money(row.OutputPrice*1e6, 4))
+	}
+	expr := strings.ToLower(row.BillingExpr)
+	if start := strings.Index(expr, `u("`); start >= 0 {
+		if end := strings.Index(expr[start:], `")`); end > 0 {
+			key := expr[start+3 : start+end]
+			rest := expr[start+end+2:]
+			if star := strings.Index(rest, "*"); star >= 0 {
+				tail := strings.TrimSpace(rest[star+1:])
+				if coeff, err := strconv.ParseFloat(strings.TrimSpace(strings.Split(tail, ")")[0]), 64); err == nil && coeff > 0 {
+					unit := map[string]string{"second": "秒", "count": "条", "image": "张", "token": "1M tokens"}[key]
+					if strings.Contains(key, "second") && unit == "" {
+						unit = "秒"
+					}
+					if strings.Contains(key, "count") && unit == "" {
+						unit = "条"
+					}
+					if unit == "" {
+						unit = "次"
+					}
+					return fmt.Sprintf("直价 %s / %s", money(coeff*ohlaoCNYPerUSD*groupRatio, 4), unit)
+				}
+			}
+		}
+	}
+	if row.ModelRatio > 0 {
+		return fmt.Sprintf("直价 %s / 1M", money(row.ModelRatio*2*groupRatio, 4))
+	}
+	return ""
+}
+
+// supplierPlazaModelsByChannel 把模型广场按渠道归并；同一模型多个分组只保留最低有效倍率。
+func supplierPlazaModelsByChannel(plaza []SupplierPlazaModel) map[string][]SupplierModelRatio {
+	out := map[string][]SupplierModelRatio{}
+	best := map[string]map[string]SupplierModelRatio{}
+	for _, row := range plaza {
+		channelKey := itemNameKey(row.ChannelName)
+		if channelKey == "" {
+			continue
+		}
+		ratio := row.ModelRatio
+		if row.GroupRatio > 0 {
+			ratio *= row.GroupRatio
+		}
+		candidate := SupplierModelRatio{
+			ModelName:   row.ModelName,
+			Ratio:       ratio,
+			Description: strings.TrimSpace(row.Description),
+		}
+		current, ok := best[channelKey][row.ModelName]
+		if !ok || (candidate.Ratio > 0 && (current.Ratio <= 0 || candidate.Ratio < current.Ratio)) {
+			if best[channelKey] == nil {
+				best[channelKey] = map[string]SupplierModelRatio{}
+			}
+			best[channelKey][row.ModelName] = candidate
+		}
+	}
+	for channelKey, models := range best {
+		for _, item := range models {
+			out[channelKey] = append(out[channelKey], item)
+		}
+		sort.Slice(out[channelKey], func(i, j int) bool { return out[channelKey][i].ModelName < out[channelKey][j].ModelName })
+	}
+	return out
+}
+
+func supplierPlazaGroupCount(plaza []SupplierPlazaModel) int {
+	seen := map[string]bool{}
+	for _, row := range plaza {
+		seen[itemNameKey(row.ChannelName) + "\x00" + row.GroupName] = true
+	}
+	return len(seen)
 }
 
 // SyncOHLaoSupplier 只读拉取 OHLao 的渠道余额与模型倍率，并落一份不可变快照。
@@ -161,6 +348,11 @@ func (s *Service) SyncOHLaoSupplierWithCredentials(ctx context.Context, baseURL,
 	if err != nil {
 		return nil, err
 	}
+	// 模型广场抓取失败不阻断渠道 / 余额快照；页面会显示「模型目录待同步」。
+	plaza, plazaErr := fetchOHLaoModelPlaza(ctx, baseURL, token)
+	if plazaErr != nil {
+		slog.Warn("OHLao model plaza fetch failed", "err", plazaErr)
+	}
 	snapshot := &SupplierSnapshot{
 		Source:       SupplierSourceOHLao,
 		CapturedAt:   time.Now(),
@@ -168,37 +360,21 @@ func (s *Service) SyncOHLaoSupplierWithCredentials(ctx context.Context, baseURL,
 		Channels:     make([]SupplierChannelSnapshot, 0, len(channels)),
 		ChannelCount: len(channels),
 	}
-
-	// 渠道倍率接口按渠道拆开；限制并发，避免把 OHLao 打满。
-	type rateResult struct {
-		index int
-		rates []ohlaoRate
-		err   error
-	}
-	results := make(chan rateResult, len(channels))
-	sem := make(chan struct{}, 6)
-	var wg sync.WaitGroup
-	for index, channel := range channels {
-		wg.Add(1)
-		go func(index int, channel ohlaoChannel) {
-			defer wg.Done()
-			sem <- struct{}{}
-			defer func() { <-sem }()
-			rates, rateErr := fetchOHLaoRates(ctx, baseURL, token, channel.ID)
-			results <- rateResult{index: index, rates: rates, err: rateErr}
-		}(index, channel)
-	}
-	wg.Wait()
-	close(results)
-
-	ratesByChannel := make(map[int][]ohlaoRate, len(channels))
-	for result := range results {
-		if result.err == nil {
-			ratesByChannel[result.index] = result.rates
-		}
+	s.supplierSnapshotMu.Lock()
+	snapshot.AutoSyncIntervalMinutes = s.supplierAutoSyncMinutes
+	s.supplierSnapshotMu.Unlock()
+	if len(plaza) > 0 {
+		syncedAt := time.Now()
+		snapshot.ModelPlaza = plaza
+		snapshot.ModelPlazaCount = len(plaza)
+		snapshot.ModelPlazaGroupCount = supplierPlazaGroupCount(plaza)
+		snapshot.ModelPlazaSyncedAt = &syncedAt
 	}
 
-	for index, channel := range channels {
+	// 渠道下的「模型」直接来自模型广场（渠道 × 分组 × 模型），同一模型多个分组取最低有效倍率；
+	// 不再读 /api/channels/:id/rates —— 那是倍率监控的分组倍率，不是模型清单。
+	modelsByChannel := supplierPlazaModelsByChannel(plaza)
+	for _, channel := range channels {
 		item := SupplierChannelSnapshot{
 			ExternalID:     channel.ID,
 			Name:           strings.TrimSpace(channel.Name),
@@ -210,28 +386,22 @@ func (s *Service) SyncOHLaoSupplierWithCredentials(ctx context.Context, baseURL,
 			HealthLevel:    supplierHealth(channel.LastError, channel.Monitor),
 			LastError:      strings.TrimSpace(channel.LastError),
 			RateMultiplier: channel.DiscountRate,
-			Models:         []SupplierModelRatio{},
+			Models:         modelsByChannel[itemNameKey(channel.Name)],
+		}
+		if item.Models == nil {
+			item.Models = []SupplierModelRatio{}
 		}
 		item.BalanceTier = supplierBalanceTier(item.Balance, item.Currency)
-		for _, rate := range ratesByChannel[index] {
-			if strings.TrimSpace(rate.ModelName) == "" || rate.Ratio <= 0 {
-				continue
-			}
-			item.Models = append(item.Models, SupplierModelRatio{
-				ModelName:       strings.TrimSpace(rate.ModelName),
-				Ratio:           rate.Ratio,
-				CompletionRatio: rate.CompletionRatio,
-				Description:     strings.TrimSpace(rate.Description),
-			})
-		}
-		sort.Slice(item.Models, func(i, j int) bool { return item.Models[i].ModelName < item.Models[j].ModelName })
 		if item.RateMultiplier <= 0 && len(item.Models) > 0 {
 			item.RateMultiplier = item.Models[0].Ratio
 		}
 		snapshot.Channels = append(snapshot.Channels, item)
 	}
 
-	payload, err := json.Marshal(snapshot)
+	// 数据库只落渠道 / 余额快照，模型广场明细体积大且可随时重拉，只放内存。
+	compact := *snapshot
+	compact.ModelPlaza = nil
+	payload, err := json.Marshal(compact)
 	if err != nil {
 		return nil, err
 	}
@@ -256,15 +426,20 @@ func (s *Service) SyncOHLaoSupplierWithCredentials(ctx context.Context, baseURL,
 	return snapshot, nil
 }
 
+// itemNameKey 统一渠道名比较口径（去空格、忽略大小写）。
+func itemNameKey(raw string) string {
+	return strings.ToLower(strings.TrimSpace(raw))
+}
+
 // LatestSupplierSnapshot 返回内存缓存或数据库中最新一份供给快照。
 func (s *Service) LatestSupplierSnapshot(ctx context.Context) (*SupplierSnapshot, error) {
 	s.supplierSnapshotMu.Lock()
-	if s.supplierSnapshot != nil && time.Since(s.supplierSnapshotAt) < supplierSnapshotTTL {
-		cached := s.supplierSnapshot
-		s.supplierSnapshotMu.Unlock()
+	cached := s.supplierSnapshot
+	cachedAt := s.supplierSnapshotAt
+	s.supplierSnapshotMu.Unlock()
+	if cached != nil && time.Since(cachedAt) < supplierSnapshotTTL {
 		return cached, nil
 	}
-	s.supplierSnapshotMu.Unlock()
 
 	record, err := s.repo.WithContext(ctx).LatestSupplierSnapshot(SupplierSourceOHLao)
 	if err != nil {
@@ -272,6 +447,10 @@ func (s *Service) LatestSupplierSnapshot(ctx context.Context) (*SupplierSnapshot
 	}
 	if record == nil {
 		return &SupplierSnapshot{Source: SupplierSourceOHLao, Channels: []SupplierChannelSnapshot{}}, nil
+	}
+	// 数据库里没有比内存更新的快照时保留内存版本（内存版带模型广场明细）。
+	if cached != nil && !record.CapturedAt.After(cached.CapturedAt) {
+		return cached, nil
 	}
 	var snapshot SupplierSnapshot
 	if err := json.Unmarshal([]byte(record.PayloadJSON), &snapshot); err != nil {
@@ -282,6 +461,42 @@ func (s *Service) LatestSupplierSnapshot(ctx context.Context) (*SupplierSnapshot
 	s.supplierSnapshotAt = time.Now()
 	s.supplierSnapshotMu.Unlock()
 	return &snapshot, nil
+}
+
+// startOHLaoSupplierAutoSync 后台定时拉取 OHLao 供给与模型广场，页面不再依赖手动按钮。
+func (s *Service) startOHLaoSupplierAutoSync() {
+	baseURL := strings.TrimSpace(os.Getenv("OHLAO_BASE_URL"))
+	if baseURL == "" {
+		return
+	}
+	interval := ohlaoSupplierAutoSyncInterval()
+	s.supplierSnapshotMu.Lock()
+	s.supplierAutoSyncMinutes = int(interval / time.Minute)
+	s.supplierSnapshotMu.Unlock()
+	s.runWorkerLoop(func(ctx context.Context) {
+		timer := time.NewTimer(15 * time.Second)
+		defer timer.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-timer.C:
+			}
+			if _, err := s.SyncOHLaoSupplier(ctx, baseURL, strings.TrimSpace(os.Getenv("OHLAO_TOKEN"))); err != nil {
+				slog.Warn("OHLao supplier auto sync failed", "err", err)
+			}
+			timer.Reset(interval)
+		}
+	})
+}
+
+func ohlaoSupplierAutoSyncInterval() time.Duration {
+	if raw := strings.TrimSpace(os.Getenv("OHLAO_SYNC_INTERVAL_MINUTES")); raw != "" {
+		if minutes, err := strconv.Atoi(raw); err == nil && minutes > 0 {
+			return time.Duration(minutes) * time.Minute
+		}
+	}
+	return ohlaoSupplierAutoSyncMinutes * time.Minute
 }
 
 // SupplierRouteScore 把一条渠道线路映射到供给信号。匹配不到时返回零分且不阻塞路由。
@@ -371,17 +586,6 @@ func fetchOHLaoChannels(ctx context.Context, baseURL, token string) ([]ohlaoChan
 		Data []ohlaoChannel `json:"data"`
 	}
 	if err := getOHLaoJSON(ctx, baseURL, "/api/channels", token, &payload); err != nil {
-		return nil, err
-	}
-	return payload.Data, nil
-}
-
-func fetchOHLaoRates(ctx context.Context, baseURL, token string, channelID uint) ([]ohlaoRate, error) {
-	var payload struct {
-		Data []ohlaoRate `json:"data"`
-	}
-	path := fmt.Sprintf("/api/channels/%d/rates", channelID)
-	if err := getOHLaoJSON(ctx, baseURL, path, token, &payload); err != nil {
 		return nil, err
 	}
 	return payload.Data, nil
@@ -646,5 +850,81 @@ func (s *Service) AdminModelCapabilities(actor *model.User, capability string) (
 		}
 		result = append(result, matrix)
 	}
+	if len(result) == 0 {
+		// 画布还没有配置公开模型时，能力矩阵直接展示 OHLao 模型广场（上游模型目录），
+		// 一行 = 一个上游模型，线路 = 提供它的渠道 × 分组。
+		result = s.capabilitiesFromPlaza(context.Background())
+	}
 	return result, nil
+}
+
+func (s *Service) capabilitiesFromPlaza(ctx context.Context) []ModelCapabilityMatrixItem {
+	snapshot, err := s.LatestSupplierSnapshot(ctx)
+	if err != nil || snapshot == nil || len(snapshot.ModelPlaza) == 0 {
+		return nil
+	}
+	channels := make(map[string]SupplierChannelSnapshot, len(snapshot.Channels))
+	for _, channel := range snapshot.Channels {
+		channels[itemNameKey(channel.Name)] = channel
+	}
+	byModel := map[string]*ModelCapabilityMatrixItem{}
+	order := make([]string, 0, 64)
+	for _, row := range snapshot.ModelPlaza {
+		item, ok := byModel[row.ModelName]
+		if !ok {
+			capability := row.Category
+			if capability == "" {
+				capability = "text"
+			}
+			item = &ModelCapabilityMatrixItem{
+				ID:         "upstream:" + row.ModelName,
+				Name:       row.ModelName,
+				Capability: capability,
+				Available:  true,
+				Regions:    []string{},
+				Inputs:     map[string]InputConstraint{},
+				Options:    map[string]OptionConstraint{},
+				Routes:     make([]ModelCapabilityMatrixRoute, 0, 2),
+			}
+			byModel[row.ModelName] = item
+			order = append(order, row.ModelName)
+		}
+		channel := channels[itemNameKey(row.ChannelName)]
+		signal := SupplierRouteSignal{
+			Matched:        channel.Name != "",
+			ChannelName:    channel.Name,
+			Host:           channel.Host,
+			Balance:        channel.Balance,
+			Currency:       channel.Currency,
+			BalanceTier:    channel.BalanceTier,
+			RateMultiplier: channel.RateMultiplier,
+			HealthLevel:    channel.HealthLevel,
+		}
+		ratio := row.ModelRatio
+		if row.GroupRatio > 0 {
+			ratio *= row.GroupRatio
+		}
+		signal.ModelRatio = ratio
+		if signal.ModelRatio <= 0 {
+			signal.ModelRatio = channel.RateMultiplier
+		}
+		signal.Score, signal.Reason = supplierSignalScore(signal, snapshot.CapturedAt)
+		item.Routes = append(item.Routes, ModelCapabilityMatrixRoute{
+			RouteID:          row.ChannelName + " / " + row.GroupName,
+			ChannelID:        row.ChannelName,
+			ChannelModelName: row.GroupName,
+			ProviderModelKey: row.ModelName,
+			Enabled:          true,
+			Available:        true,
+			Inputs:           map[string]InputConstraint{},
+			Options:          map[string]OptionConstraint{},
+			Supplier:         signal,
+		})
+	}
+	sort.Strings(order)
+	out := make([]ModelCapabilityMatrixItem, 0, len(order))
+	for _, name := range order {
+		out = append(out, *byModel[name])
+	}
+	return out
 }
