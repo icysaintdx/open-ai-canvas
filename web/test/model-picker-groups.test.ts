@@ -2,9 +2,9 @@ import { expect, test } from "bun:test";
 import { groupModelsForPicker, modelChannelLabel } from "../src/lib/model-picker-groups";
 import { groupModelsByDisplayName, modelCompatibilityError, modelGroupReferenceLimits, resolveCompatibleModel } from "../src/lib/model-selection";
 import { modelQuoteRequest, priceTiersForCurrentSelection, priceTierSummaryLabel } from "../src/lib/model-pricing";
-import { systemChannelModelChannels } from "../src/lib/user-session";
-import type { PublicChannelCatalog, PublicChannelModel } from "../src/services/api/logical-models";
-import { defaultConfig, normalizeConfigSnapshot, resolveModelRequestConfig, selectableModelsByCapability } from "../src/stores/use-config-store";
+import { modelCatalogChannels, systemChannelModelChannels } from "../src/lib/user-session";
+import type { PublicChannelCatalog, PublicChannelModel, PublicLogicalModel } from "../src/services/api/logical-models";
+import { defaultConfig, logicalModelIDForConfig, normalizeConfigSnapshot, resolveModelRequestConfig, selectableModelsByCapability } from "../src/stores/use-config-store";
 import { defaultModelCapabilityConfig } from "../src/lib/model-capabilities";
 import { buildGenerationConfig } from "../src/lib/canvas/canvas-project-generation";
 import { CanvasNodeType } from "../src/types/canvas";
@@ -172,15 +172,69 @@ test("each channel keeps its own capability restrictions", () => {
     expect(groupModelsForPicker(config, selectableModelsByCapability(config, "video"))[0].models).toHaveLength(3);
 });
 
-test("managed logical models and personal channels never become system product routes", () => {
+test("managed products appear once alongside uncovered routes while personal models stay separate", () => {
     const config = fixture();
     config.channels[1].id = "managed";
     config.channels[1].modelCosts![0].logicalModelId = "logical-test";
     config.channels[2].scope = "user";
     const groups = groupModelsForPicker(config, ["a::seedance-2.0", "managed::seedance-2.0", "c::seedance-2.0"]);
-    expect(groups.map((item) => item.kind)).toEqual(["product", "channel", "channel"]);
-    expect(groups[0].models).toHaveLength(1);
+    expect(groups.map((item) => item.kind)).toEqual(["product", "channel"]);
+    expect(groups[0].models.flatMap((item) => item.models).sort()).toEqual(["a::seedance-2.0", "managed::seedance-2.0"]);
     expect(groupModelsForPicker(config, [])).toEqual([]);
+});
+
+function product(id: string, billingMode: PublicLogicalModel["billingMode"], sortOrder: number): PublicLogicalModel {
+    return {
+        id,
+        code: id,
+        name: "Seedance 2.5",
+        description: "",
+        capability: "video",
+        sortOrder,
+        pricePolicy: "unified",
+        billingMode,
+        unitPriceMicrocredits: 300000,
+        inputPriceMicrocredits: 0,
+        outputPriceMicrocredits: 0,
+        cachedPriceMicrocredits: 0,
+        priceTiers: [],
+        legacyModelIds: [],
+        capabilitySpec: { version: 1, capability: "video", operations: ["text_to_video"] },
+        capabilityProfiles: [],
+        defaultOptions: {},
+        available: true,
+    };
+}
+
+test("product IDs survive catalog reorder and same-name products never share capabilities or quotes", () => {
+    const products = [product("second", "per_second", 1), product("clip", "fixed_request", 2), { ...product("full", "fixed_request", 3), name: "Seedance 2.5 满血" }];
+    for (const models of [products, [...products].reverse()]) {
+        const channels = modelCatalogChannels({ source: "system", displayMode: "product", models, channels: [] });
+        const config = normalizeConfigSnapshot({ config: { ...defaultConfig, channels, model: "managed::clip", videoModel: "managed::clip" } }).config;
+        const options = selectableModelsByCapability(config, "video");
+        const groups = groupModelsForPicker(config, options);
+        expect(groups.map((group) => group.label)).toEqual(["Seedance 2.5"]);
+        expect(groups[0].models.map((item) => [item.label, item.models])).toEqual([
+            ["按秒", ["managed::second"]],
+            ["按条", ["managed::clip"]],
+            ["按条·满血", ["managed::full"]],
+        ]);
+        expect(groupModelsByDisplayName(config, options)).toHaveLength(3);
+        expect(logicalModelIDForConfig(config)).toBe("clip");
+        expect(logicalModelIDForConfig({ ...config, model: "removed::clip" })).toBe("");
+        expect(modelQuoteRequest(config, "managed::second", "video")).toMatchObject({ logicalModelID: "second" });
+    }
+});
+
+test("only available published products hide covered models and channel mode ignores products", () => {
+    const models = [product("live", "per_second", 1), { ...product("offline", "per_second", 2), available: false }];
+    const channels = [{ id: "provider", name: "Provider", displayName: "Provider", models: ["live", "offline", "draft"].map((id) => ({ ...model(id, 300000, id), coveredByLogicalModelId: id })) }];
+    const project = (displayMode: "channel" | "product") => modelCatalogChannels({ source: "system", displayMode, models, channels }).map((channel) => [channel.id, channel.models]);
+    expect(project("product")).toEqual([
+        ["managed", ["live"]],
+        ["provider", ["offline", "draft"]],
+    ]);
+    expect(project("channel")).toEqual([["provider", ["live", "offline", "draft"]]]);
 });
 
 test("new models share 未分类 while explicit groups equal to model IDs remain intact", () => {

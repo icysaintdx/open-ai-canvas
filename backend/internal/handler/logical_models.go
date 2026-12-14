@@ -52,7 +52,7 @@ func RegisterLogicalModelRoutes(r *gin.RouterGroup, svc *service.Service) {
 			fail(c, http.StatusBadRequest, errors.New("模型报价请求格式错误"))
 			return
 		}
-		quote, err := svc.QuoteLogicalModel(user.ID, c.Param("id"), intent)
+		quote, err := svc.QuoteCatalogProduct(user.ID, c.Param("id"), intent)
 		if err != nil {
 			failService(c, err)
 			return

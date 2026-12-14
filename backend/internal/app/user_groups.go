@@ -670,6 +670,9 @@ func (s *Service) PublicLogicalModelsForUser(user *model.User, intent *ModelRequ
 	if err != nil {
 		return nil, err
 	}
+	if s.publicModelCatalogDisplayMode() != ModelCatalogDisplayModeProduct {
+		return []PublicLogicalModel{}, nil
+	}
 	return s.PublicLogicalModels(access, intent)
 }
 

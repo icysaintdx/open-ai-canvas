@@ -561,6 +561,8 @@ export function resolveModelChannel(config: AiConfig, value: string) {
 
 export function logicalModelIDForConfig(config: AiConfig) {
     const channel = resolveModelChannel(config, config.model);
+    const decoded = decodeChannelModel(config.model);
+    if (decoded && decoded.channelId !== channel.id) return "";
     return channel.modelCosts?.find((item) => item.model === modelOptionName(config.model))?.logicalModelId || "";
 }
 

@@ -27,8 +27,8 @@ type ModelCatalogResponse struct {
 	Source ModelCatalogSource `json:"source"`
 	// DisplayMode 决定前台选择器形态：channel=一级渠道（历史形态，默认）；product=一级模型商品。
 	// 只有 product 时前端才注入“平台模型”虚拟渠道，并隐藏已被商品接管的渠道 SKU。
-	DisplayMode string              `json:"displayMode"`
-	Models      []PublicLogicalModel `json:"models"`
+	DisplayMode string                 `json:"displayMode"`
+	Models      []PublicLogicalModel   `json:"models"`
 	Channels    []PublicChannelCatalog `json:"channels"`
 	// DisplayGroupOrder 是一级目录的展示顺序；未配置时为空，前台按名称排序。
 	DisplayGroupOrder []string `json:"displayGroupOrder,omitempty"`
@@ -130,23 +130,25 @@ type PublicChannelModelPriceTier struct {
 func (s *Service) ModelCatalog(access *userGroupAccess, intent *ModelRequestIntent) (*ModelCatalogResponse, error) {
 	// 两个集合都初始化成非 nil 空切片：空目录要发 []，不能因为“没有模型”而丢掉字段。
 	response := &ModelCatalogResponse{Models: []PublicLogicalModel{}, Channels: []PublicChannelCatalog{}}
-	covered, err := s.coveredChannelModels()
-	if err != nil {
-		return nil, err
+	response.DisplayMode = s.publicModelCatalogDisplayMode()
+	var covered map[string]string
+	if response.DisplayMode == ModelCatalogDisplayModeProduct {
+		logicalModels, err := s.PublicLogicalModels(access, intent)
+		if err != nil {
+			return nil, err
+		}
+		response.Models = append(response.Models, logicalModels...)
+		covered, err = s.coveredChannelModels(logicalModels...)
+		if err != nil {
+			return nil, err
+		}
 	}
 	channels, err := s.publicSystemChannelCatalog(access, intent, covered)
 	if err != nil {
 		return nil, err
 	}
 	response.Source = ModelCatalogSourceSystem
-	response.DisplayMode = s.publicModelCatalogDisplayMode()
 	response.Channels = append(response.Channels, channels...)
-	// 已发布商品（逻辑模型）一并发布；没有可用线路的商品 available=false，由前端置灰而不是隐藏。
-	if logicalModels, logicalErr := s.PublicLogicalModels(access, intent); logicalErr != nil {
-		slog.Warn("public logical models unavailable", "error", logicalErr)
-	} else {
-		response.Models = append(response.Models, logicalModels...)
-	}
 	if order, orderErr := s.publicModelGroupOrder(); orderErr == nil && len(order) > 0 {
 		response.DisplayGroupOrder = order
 	}
@@ -161,16 +163,19 @@ func (s *Service) ModelCatalog(access *userGroupAccess, intent *ModelRequestInte
 }
 
 // coveredChannelModels 返回“渠道模型 ID → 已发布商品 ID”的映射。
-// 只统计已启用、线路启用且权重大于 0 的商品；用户分组可见性在目录层另行过滤。
-func (s *Service) coveredChannelModels() (map[string]string, error) {
+// 仅当前分组和请求下可用的商品接管 SKU，不可用商品不能抢占同一 SKU 的映射。
+func (s *Service) coveredChannelModels(products ...PublicLogicalModel) (map[string]string, error) {
+	covered := make(map[string]string)
+	if len(products) == 0 {
+		return covered, nil
+	}
 	snapshot, err := s.routeCatalogSnapshot()
 	if err != nil {
 		return nil, err
 	}
-	covered := make(map[string]string)
-	for _, id := range snapshot.Ordered {
-		cached := snapshot.Models[id]
-		if !cached.Model.Enabled {
+	for _, product := range products {
+		cached := snapshot.Models[product.ID]
+		if !product.Available || !cached.Model.Enabled {
 			continue
 		}
 		for _, route := range cached.Routes {

@@ -6,6 +6,7 @@ import { Archive, FlaskConical, GitBranch, Layers3, Pencil, Plus, Search, Slider
 import { useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 
+import { hasProductSpec } from "./product-inspection";
 import { PaginationBar } from "@/pages/admin/components/admin-ui";
 import { ModelIconPicker, ModelLogo } from "@/components/model-logo";
 import { ChoiceBrowser } from "@/components/choice-browser";
@@ -13,8 +14,7 @@ import { ModelEditorModal } from "@/components/model-editor-modal";
 import { AdminPageFrame } from "@/pages/admin/components/admin-shell";
 import { AdminDataTable, AdminFilterChip, AdminRowActions, AdminStatusBadge, AdminTableEmpty } from "@/pages/admin/components/admin-ui";
 import { AdminFieldTag, AdminRecordCell } from "@/pages/admin/ui/record";
-import { listAdminChannels } from "@/services/api/auth";
-import { listAdminChannelModels, type ChannelModel } from "@/services/api/wallet";
+import { listAdminAllChannelModels, type ChannelModel } from "@/services/api/wallet";
 import { Select } from "@/components/ui/base/select";
 import {
     aggregateAdminLogicalModels,
@@ -97,7 +97,9 @@ export default function LogicalModelsPage() {
     const [simulationResult, setSimulationResult] = useState<RouteSimulationResult>();
     const [simulating, setSimulating] = useState(false);
     const [aggregating, setAggregating] = useState(false);
-    const [displayMode, setDisplayMode] = useState<ModelCatalogDisplayMode>("channel");
+    const [displayMode, setDisplayMode] = useState<ModelCatalogDisplayMode>();
+    const [loadError, setLoadError] = useState("");
+    const [sourcesReady, setSourcesReady] = useState(false);
     const [switchingMode, setSwitchingMode] = useState(false);
     const [modelForm] = Form.useForm<LogicalModelFormValues>();
     const modelEnabled = Form.useWatch("enabled", modelForm) !== false;
@@ -107,28 +109,30 @@ export default function LogicalModelsPage() {
 
     const reload = async () => {
         setLoading(true);
-        try {
-            const [modelResult, firstChannelPage, catalogMode] = await Promise.all([listAdminLogicalModels(), listAdminChannels({ page: 1, pageSize: 100 }), getAdminModelCatalogDisplayMode().catch(() => null)]);
-            if (catalogMode?.setting?.mode) setDisplayMode(catalogMode.setting.mode);
-            const remainingChannelPages = await Promise.all(Array.from({ length: Math.max(0, Math.ceil(firstChannelPage.total / firstChannelPage.pageSize) - 1) }, (_, index) => listAdminChannels({ page: index + 2, pageSize: firstChannelPage.pageSize })));
-            const channels = [firstChannelPage, ...remainingChannelPages].flatMap((result) => result.channels);
-            const channelModelResults = await Promise.all(channels.map((channel) => listAdminChannelModels(channel.id)));
-            setModels(modelResult.models);
-            setChannelModels(channelModelResults.flatMap((result) => result.models));
-            setChannelNames(Object.fromEntries(channels.map((channel) => [channel.id, channel.name])));
-            setChannelEnabled(Object.fromEntries(channels.map((channel) => [channel.id, channel.enabled !== false])));
-        } catch (error) {
-            message.error(error instanceof Error ? error.message : "读取前台模型配置失败");
-        } finally {
-            setLoading(false);
-        }
+        const [products, sources, catalog] = await Promise.allSettled([listAdminLogicalModels(), listAdminAllChannelModels(), getAdminModelCatalogDisplayMode()]);
+        const errors: string[] = [];
+        if (products.status === "fulfilled") setModels(products.value.models);
+        else errors.push(`商品读取失败：${products.reason?.message || "请重试"}`);
+        const items = sources.status === "fulfilled" ? sources.value?.models : undefined;
+        setSourcesReady(Array.isArray(items));
+        if (Array.isArray(items)) {
+            const valid = items.filter((item) => item?.id && item.channelId);
+            setChannelModels(valid);
+            setChannelNames(Object.fromEntries(valid.map((item) => [item.channelId, item.channelName || item.channelId])));
+            setChannelEnabled(Object.fromEntries(valid.map((item) => [item.channelId, item.channelEnabled])));
+        } else errors.push("渠道模型读取失败，暂不可编辑供应线路");
+        const mode = catalog.status === "fulfilled" ? catalog.value?.setting?.mode : undefined;
+        setDisplayMode(mode);
+        if (!mode) errors.push("展示形态读取失败");
+        setLoadError(errors.join("；"));
+        setLoading(false);
     };
 
     useEffect(() => {
         void reload();
     }, []);
 
-    const filteredModels = useMemo(() => models.filter((item) => !deferredKeyword || [item.name, item.code, item.capability].some((value) => value.toLowerCase().includes(deferredKeyword))), [models, deferredKeyword]);
+    const filteredModels = useMemo(() => models.filter((item) => !deferredKeyword || [item.name, item.code, item.capability].some((value) => value?.toLowerCase().includes(deferredKeyword))), [models, deferredKeyword]);
     const paginatedModels = useMemo(() => filteredModels.slice((page - 1) * pageSize, page * pageSize), [filteredModels, page, pageSize]);
     const modelChannelModels = useMemo(() => channelModels.filter((item) => item.capability === modelCapability), [channelModels, modelCapability]);
     const modelSourceSpecs = useMemo(
@@ -318,9 +322,9 @@ export default function LogicalModelsPage() {
         {
             title: "供应线路",
             width: 110,
-            render: (_, item) => <AdminRecordCell primary={`${(item.routes || []).filter((route) => route.enabled && route.available).length} 条可用`} secondary={`共 ${(item.routes || []).length} 条`} />,
+            render: (_, item) => <AdminRecordCell primary={`${(item.routes || []).filter((route) => route?.enabled && route.available).length} 条可用`} secondary={`共 ${(item.routes || []).length} 条`} />,
         },
-        { title: "创作端能力", width: 275, render: (_, item) => <CapabilitySummary spec={item.capabilitySpec} /> },
+        { title: "创作端能力", width: 275, render: (_, item) => (hasProductSpec(item) ? <CapabilitySummary spec={item.capabilitySpec} /> : <span className="text-error">{item.configurationError || "能力配置缺失"}</span>) },
         { title: "用户价格", width: 145, render: (_, item) => logicalPriceLabel(item) },
         {
             title: "操作",
@@ -329,11 +333,11 @@ export default function LogicalModelsPage() {
             fixed: screens.md ? "right" : undefined,
             render: (_, item) => (
                 <AdminRowActions
-                    primary={{ label: "编辑", icon: <Pencil className="size-3.5" />, onClick: () => openModel(item) }}
+                    primary={{ label: "编辑", icon: <Pencil className="size-3.5" />, disabled: !sourcesReady || !capabilityLabel(item.capability), onClick: () => openModel(item) }}
                     visibleActionCount={1}
                     actions={[
-                        { key: "simulate", label: "模拟线路", icon: <FlaskConical className="size-3.5" />, onClick: () => openSimulation(item) },
-                        { key: "toggle", label: item.enabled ? "停用" : "启用", onClick: () => void toggleModel(item) },
+                        { key: "simulate", label: "模拟线路", disabled: !hasProductSpec(item), icon: <FlaskConical className="size-3.5" />, onClick: () => openSimulation(item) },
+                        { key: "toggle", label: item.enabled ? "停用" : "启用", disabled: !hasProductSpec(item), onClick: () => void toggleModel(item) },
                         {
                             key: "archive",
                             label: "归档",
@@ -367,26 +371,41 @@ export default function LogicalModelsPage() {
                     <Button icon={<Sparkles className="size-4" />} loading={aggregating} onClick={() => void runAggregate()}>
                         自动聚合商品
                     </Button>
-                    <Button type="primary" icon={<Plus className="size-4" />} onClick={() => openModel()}>
+                    <Button type="primary" disabled={!sourcesReady} icon={<Plus className="size-4" />} onClick={() => openModel()}>
                         新增模型
                     </Button>
                 </>
             }
         >
-            <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md border border-border bg-muted/20 px-3 py-2 text-xs text-foreground/60">
-                <span className="font-medium text-foreground/70">创建端展示形态</span>
-                <Segmented
-                    size="small"
-                    value={displayMode}
-                    disabled={switchingMode}
-                    onChange={(value) => void switchDisplayMode(value as ModelCatalogDisplayMode)}
-                    options={[
-                        { label: "渠道模式", value: "channel" },
-                        { label: "商品模式", value: "product" },
-                    ]}
+            {loadError ? (
+                <Alert
+                    type="warning"
+                    message={loadError}
+                    action={
+                        <Button loading={loading} onClick={() => void reload()}>
+                            重试
+                        </Button>
+                    }
                 />
-                <span className="text-foreground/45">{displayMode === "product" ? "一级=官方模型名，二级=按秒 / 按条·满血 等售卖方式；被商品接管的渠道仍可在「渠道与模型」查看" : "保持既有形态：一级=渠道，二级=渠道内模型；商品只作为数据源，不影响创建端"}</span>
-            </div>
+            ) : null}
+            {displayMode ? (
+                <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md border border-border bg-muted/20 px-3 py-2 text-xs text-foreground/60">
+                    <span className="font-medium text-foreground/70">创建端展示形态</span>
+                    <Segmented
+                        size="small"
+                        value={displayMode}
+                        disabled={switchingMode || loading}
+                        onChange={(value) => void switchDisplayMode(value as ModelCatalogDisplayMode)}
+                        options={[
+                            { label: "渠道模式", value: "channel" },
+                            { label: "商品模式", value: "product" },
+                        ]}
+                    />
+                    <span className="text-foreground/45">
+                        {displayMode === "product" ? "一级=官方模型名，二级=按秒 / 按条·满血 等售卖方式；被商品接管的渠道仍可在「渠道与模型」查看" : "保持既有形态：一级=渠道，二级=渠道内模型；商品只作为数据源，不影响创建端"}
+                    </span>
+                </div>
+            ) : null}
             <AdminDataTable
                 toolbar={
                     <Input
@@ -804,7 +823,7 @@ function logicalModelToForm(item: AdminLogicalModel): LogicalModelFormValues {
         inputPriceMicrocredits: 0,
         outputPriceMicrocredits: 0,
         cachedPriceMicrocredits: 0,
-        capabilitySpec: item.capabilitySpec,
+        capabilitySpec: hasProductSpec(item) ? item.capabilitySpec : emptyCapabilitySpec(item.capability),
         defaultOptions: item.defaultOptions,
         routes: (item.routes || []).map((route) => ({ channelModelId: route.channelModelId, enabled: route.enabled, priority: route.priority, weight: route.weight })),
         autoSyncRoutes: item.autoSyncRoutes,

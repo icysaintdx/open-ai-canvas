@@ -9,6 +9,8 @@ import { ChannelModelIdentity } from "../channels/channel-model-identity";
 import { AdminRecordCell } from "../ui/record";
 import { modelProtocolDefinition, modelProtocolLabel, type ModelProtocol } from "@/lib/model-protocols";
 import { fetchPluginProviderCatalog } from "@/services/api/plugin-catalog";
+import { listAdminLogicalModels } from "@/services/api/logical-models";
+import { productRouteReferences } from "../logical-models/product-inspection";
 import {
     deleteAdminChannelModel,
     deleteAdminChannelModels,
@@ -297,8 +299,58 @@ export function ChannelModelManager({
         });
     };
 
-    const confirmBatchRemove = () => {
-        if (!selectedModelIds.length) return;
+    const checkReferences = async (ids: string[]) => {
+        setDeletingSelected(true);
+        try {
+            const { models } = await listAdminLogicalModels();
+            const references = productRouteReferences(models, ids);
+            if (!references.length) return true;
+            modal.warning({
+                title: `无法删除：仍有 ${references.length} 条商品线路引用`,
+                content: (
+                    <div className="space-y-2">
+                        <ul className="max-h-64 overflow-auto break-all">
+                            {references.map(({ product, route }) => (
+                                <li key={`${product.id}:${route.id}`} className="mb-2">
+                                    <strong>
+                                        {product.name || product.id}（{product.code || product.id}）
+                                    </strong>
+                                    <div>
+                                        {route.channelModelName || route.channelModelKey || route.channelModelId} · 线路 {route.id} · {route.enabled ? "启用" : "停用"}
+                                    </div>
+                                </li>
+                            ))}
+                        </ul>
+                        <a href="/admin/models" target="_blank" rel="noopener noreferrer" className="underline">
+                            管理前台模型
+                        </a>
+                    </div>
+                ),
+                okText: "知道了",
+            });
+            return false;
+        } catch (error) {
+            message.error(`商品线路查询失败，已取消删除：${error instanceof Error ? error.message : "请重试"}`);
+            return false;
+        } finally {
+            setDeletingSelected(false);
+        }
+    };
+
+    const confirmRemove = async (item: ChannelModel) => {
+        if (!(await checkReferences([item.id]))) return;
+        modal.confirm({
+            title: `删除模型 ${item.displayName || item.modelKey}？`,
+            content: "已返回的商品线路中未发现引用。配置异常的商品可能缺少线路信息，服务端仍会检查引用及进行中任务。删除后无法在页面恢复。",
+            okText: "删除",
+            cancelText: "取消",
+            okButtonProps: { danger: true },
+            onOk: () => remove(item),
+        });
+    };
+
+    const confirmBatchRemove = async () => {
+        if (!selectedModelIds.length || !(await checkReferences(selectedModelIds))) return;
         const count = selectedModelIds.length;
         modal.confirm({
             title: `删除已选的 ${count} 个模型？`,
@@ -359,8 +411,7 @@ export function ChannelModelManager({
                             icon: <Trash2 className="size-3.5" />,
                             danger: true,
                             disabled: deletingSelected,
-                            confirm: { title: "删除模型", description: "已被前台供应线路或进行中任务使用的模型不能删除；删除后模型不再显示，且不能在页面恢复。", okText: "删除" },
-                            onClick: () => remove(item),
+                            onClick: () => confirmRemove(item),
                         },
                     ]}
                 />

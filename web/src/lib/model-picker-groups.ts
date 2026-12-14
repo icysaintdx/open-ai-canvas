@@ -1,4 +1,4 @@
-import { groupModelsByDisplayName, isDirectSystemModel, type DisplayModelGroup } from "@/lib/model-selection";
+import { groupModelsByDisplayName, isPlatformPickerModel, type DisplayModelGroup } from "@/lib/model-selection";
 import { compareDisplayMembers, displayGroupComparator } from "./model-display-order";
 import { modelIcon, modelOptionName, PUBLIC_MODEL_CATALOG_ID, resolveModelChannel, type AiConfig } from "@/stores/use-config-store";
 
@@ -33,7 +33,7 @@ export function groupModelsForPicker(config: AiConfig, options: string[]): Model
         const models = options.filter((value) => resolveModelChannel(config, value).id === channel.id);
         // 平台商品（已发布逻辑模型）与直连系统模型一样按展示名归入商品分组；
         // 商品内部的多条线路由后台路由，前台只露出一项。
-        const directModels = models.filter((value) => isDirectSystemModel(config, value) || channel.id === PUBLIC_MODEL_CATALOG_ID);
+        const directModels = models.filter((value) => isPlatformPickerModel(config, value));
         for (const value of directModels) {
             const cost = channel.modelCosts?.find((item) => item.model === modelOptionName(value));
             const label = cost?.displayName?.trim() || "未分类";
@@ -45,7 +45,7 @@ export function groupModelsForPicker(config: AiConfig, options: string[]): Model
             }
             group.models.push({ key: value, label: modelChannelLabel(config, value), models: [value] });
         }
-        const otherModels = models.filter((value) => !isDirectSystemModel(config, value));
+        const otherModels = models.filter((value) => !isPlatformPickerModel(config, value));
         if (otherModels.length) {
             const key = JSON.stringify(["channel", channel.id]);
             groups.set(key, {

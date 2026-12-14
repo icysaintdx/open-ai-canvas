@@ -19,7 +19,6 @@ type FeatureKey =
     | "teamsEnabled"
     | "customChannelsEnabled"
     | "inspirationSourcesVisible"
-    | "frontendModelsEnabled"
     | "pluginCenterEnabled"
     | "systemPluginsVisibleToUsers"
     | "imageWorkbenchEnabled"
@@ -62,7 +61,6 @@ const editableFeatureKeys: FeatureKey[] = [
     "videoWorkbenchEnabled",
     "ecommerceEnabled",
     "ecommerceVideoEnabled",
-    "frontendModelsEnabled",
     "pluginCenterEnabled",
     "systemPluginsVisibleToUsers",
 ];
@@ -292,8 +290,8 @@ export default function FeatureAvailabilityPanel() {
             setSavedFeatures(value);
             setDraftFeatures(value);
             setGlobalFeatures(value);
-            const title = key === "frontendModelsEnabled" ? "模型来源" : featureByKey.get(key)?.title || "功能";
-            message.success(key === "frontendModelsEnabled" ? `${title}已切换为${enabled ? "前台模型目录" : "系统渠道"}` : `${title}已${enabled ? "开启" : "关闭"}，前台立即生效`);
+            const title = featureByKey.get(key)?.title || "功能";
+            message.success(`${title}已${enabled ? "开启" : "关闭"}，前台立即生效`);
         } catch (error) {
             const errorMessage = error instanceof Error ? error.message : "保存功能开放配置失败";
             setDraftFeatures(previous);
@@ -310,17 +308,6 @@ export default function FeatureAvailabilityPanel() {
             modal.confirm({
                 title: "关闭用户积分功能？",
                 content: "保存后新创建的任务和系统渠道请求将不再扣减积分；已经冻结的计费订单仍按原规则结算，已有余额和流水继续保留。",
-                okText: "确认关闭",
-                cancelText: "取消",
-                okButtonProps: { danger: true },
-                onOk: () => setFeature(key, false),
-            });
-            return;
-        }
-        if (key === "frontendModelsEnabled" && !enabled) {
-            modal.confirm({
-                title: "关闭前台模型功能？",
-                content: "关闭后用户将直接使用系统渠道中配置的模型。已有前台模型配置会保留，后台侧栏不再显示该入口，仍可从本页“配置前台模型”继续编辑；重新开启后即可继续使用。",
                 okText: "确认关闭",
                 cancelText: "取消",
                 okButtonProps: { danger: true },
@@ -430,7 +417,7 @@ export default function FeatureAvailabilityPanel() {
                             <AdminStatusBadge label={`${enabled} / ${rows.length} 已开放`} tone={enabled === rows.length ? "success" : "neutral"} />
                         </header>
                         <div className="afp-list">
-                            {group.id === "models" ? <ModelSourceRow draft={draftFeatures} saving={saving} onChange={requestFeatureChange} /> : null}
+                            {group.id === "models" ? <ModelSourceRow /> : null}
                             {group.rows.map((row) => (
                                 <div key={row.key} className="afp-tree">
                                     <FeatureRowView row={row} draft={draftFeatures} savingKey={savingKey === "homeHallMode" ? null : savingKey} onChange={requestFeatureChange} />
@@ -516,46 +503,25 @@ function FeatureRowView({ row, draft, savingKey, onChange, nested = false }: { r
     );
 }
 
-function ModelSourceRow({ draft, saving, onChange }: { draft: FeatureAvailability; saving: boolean; onChange: (key: FeatureKey, enabled: boolean) => void }) {
-    const options = [
-        { value: false, label: "系统渠道" },
-        { value: true, label: "前台模型目录" },
-    ];
+function ModelSourceRow() {
     return (
-        <article id={rowDomId("frontendModelsEnabled")} className="afp-row">
+        <article className="afp-row">
             <div className="afp-row-main">
                 <span className="afp-row-icon">
                     <Boxes className="size-4" aria-hidden="true" />
                 </span>
                 <div className="afp-row-copy">
                     <div className="afp-row-title">
-                        <strong>模型来源</strong>
+                        <strong>创建端展示形态</strong>
                         <span className="afp-location">所有模型选择器</span>
                     </div>
                     <p>
-                        {draft.frontendModelsEnabled ? "用户只看到前台模型目录中整理过的模型。" : "用户直接选择系统渠道中启用的模型。"}
+                        渠道模式与商品模式统一在前台模型页切换。
                         <Link to="/admin/models" className="afp-link">
                             配置前台模型
                             <ArrowUpRight className="size-3" aria-hidden="true" />
                         </Link>
                     </p>
-                </div>
-            </div>
-            <div className="afp-row-control">
-                <div className="afp-source" role="radiogroup" aria-label="选择用户模型来源">
-                    {options.map((option) => (
-                        <button
-                            key={option.label}
-                            type="button"
-                            role="radio"
-                            aria-checked={draft.frontendModelsEnabled === option.value}
-                            disabled={saving}
-                            className={cn(draft.frontendModelsEnabled === option.value && "is-selected")}
-                            onClick={() => onChange("frontendModelsEnabled", option.value)}
-                        >
-                            {option.label}
-                        </button>
-                    ))}
                 </div>
             </div>
         </article>
@@ -620,7 +586,6 @@ function toEditablePayload(features: FeatureAvailability) {
         videoWorkbenchEnabled: features.videoWorkbenchEnabled,
         ecommerceEnabled: features.ecommerceEnabled,
         ecommerceVideoEnabled: features.ecommerceVideoEnabled,
-        frontendModelsEnabled: features.frontendModelsEnabled,
         pluginCenterEnabled: features.pluginCenterEnabled,
         systemPluginsVisibleToUsers: features.systemPluginsVisibleToUsers,
         homeHallMode: features.homeHallMode,
@@ -653,7 +618,7 @@ function parseFeatureAvailability(value: unknown): FeatureAvailability {
         videoWorkbenchEnabled: record.videoWorkbenchEnabled as boolean,
         ecommerceEnabled: record.ecommerceEnabled as boolean,
         ecommerceVideoEnabled: record.ecommerceVideoEnabled as boolean,
-        frontendModelsEnabled: record.frontendModelsEnabled as boolean,
+        frontendModelsEnabled: record.frontendModelsEnabled === true,
         pluginCenterEnabled: record.pluginCenterEnabled as boolean,
         systemPluginsVisibleToUsers: record.systemPluginsVisibleToUsers as boolean,
         homeHallMode: normalizeHomeHallMode(record.homeHallMode),

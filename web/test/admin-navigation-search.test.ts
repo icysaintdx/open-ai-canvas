@@ -33,6 +33,11 @@ test("搜索和侧栏共用菜单，每个搜索入口都对应已注册后台�
     for (const path of paths) {
         if (path !== "/admin") expect(router).toContain(`path: "${path.slice("/admin/".length)}"`);
     }
-    expect(shell).toContain("visibleNavigationGroups(features).flatMap");
+    expect(paths).toContain("/admin/models");
+    expect(shell).not.toContain("frontendModelsEnabled");
+    expect(shell).toContain("adminNavigation.flatMap");
+    const panel = readFileSync(new URL("../src/pages/admin/components/feature-availability-panel.tsx", import.meta.url), "utf8");
+    expect(panel).toContain('to="/admin/models"');
+    expect(panel).not.toContain('onChange("frontendModelsEnabled"');
     expect(shell).toContain("<AdminGlobalSearch entries={searchEntries} />");
 });

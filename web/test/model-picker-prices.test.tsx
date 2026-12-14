@@ -49,6 +49,27 @@ test("candidate rows show their configured prices instead of applying the previo
     }
 });
 
+test("managed rows and trigger follow node resolution and duration without switching products", () => {
+    const config = fixture();
+    config.channels[0].id = "managed";
+    const cost = config.channels[0].modelCosts![0];
+    cost.logicalModelId = cost.model;
+    cost.channelLabel = "按秒";
+    const model = "managed::h3-multi";
+    for (const [vquality, price] of [
+        ["480p", "0.1"],
+        ["720p", "0.2"],
+    ]) {
+        const node = { ...requirements, videoSeconds: "6", options: { vquality } };
+        const row = renderToStaticMarkup(<ModelLabel config={config} model={model} capability="video" theme={canvasThemes.light} creationVariant showConfiguredModelName={false} requirements={node} showPrice showDescription />);
+        const trigger = renderToStaticMarkup(<ModelPicker config={config} value={model} capability="video" requirements={node} onChange={() => {}} />);
+        expect(row).toContain(`>${price} 积分/秒<`);
+        expect(trigger).toContain(`>${price} 积分/秒<`);
+        expect(trigger).toContain("MiniMax H3 · 按秒");
+    }
+    expect(renderToStaticMarkup(<ModelPicker config={config} value={model} capability="video" requirements={requirements} onChange={() => {}} />)).toContain("当前规格无报价");
+});
+
 test("video Token badges use compact units while retaining exact rates and full pricing descriptions", () => {
     for (const [rates, expected] of [
         [[0], "0 /M Token"],

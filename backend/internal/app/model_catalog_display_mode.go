@@ -10,7 +10,7 @@ import (
 
 // 前台模型选择器的展示形态。channel 是画布既有形态（一级渠道、二级渠道内模型），
 // product 是商品形态（一级官方模型名、二级售卖方式：按秒 / 按条·满血 …）。
-// 该开关只影响目录读模型和前端分组，不改变路由、计费与请求链路。
+// 展示和任务选模使用同一开关，具体线路和价格仍由服务端校验。
 const ModelCatalogDisplayModeKey = "model_catalog_display_mode_v1"
 
 const (

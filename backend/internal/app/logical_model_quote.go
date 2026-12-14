@@ -146,6 +146,13 @@ func quoteFromOrder(logicalModelID string, order *model.BillingOrder, estimate t
 	return quote
 }
 
+func (s *Service) QuoteCatalogProduct(userID string, logicalModelID string, intent ModelRequestIntent) (*LogicalModelQuote, error) {
+	if s.publicModelCatalogDisplayMode() != ModelCatalogDisplayModeProduct {
+		return nil, ModelCatalogMismatch("模型目录已更新，请重新选择")
+	}
+	return s.QuoteLogicalModel(userID, logicalModelID, intent)
+}
+
 func (s *Service) QuoteLogicalModel(userID string, logicalModelID string, intent ModelRequestIntent) (*LogicalModelQuote, error) {
 	if err := validateQuoteIntent(intent); err != nil {
 		return nil, err

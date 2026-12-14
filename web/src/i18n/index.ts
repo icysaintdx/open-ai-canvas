@@ -2,64 +2,55 @@ import i18next, { type Resource } from "i18next";
 import { initReactI18next } from "react-i18next";
 
 import { useLocaleStore } from "@/stores/use-locale-store";
-import { DEFAULT_LOCALE, type AppLocale } from "./locales";
+import { AREA_CATALOGS } from "./areas";
+import { DEFAULT_LOCALE, SUPPORTED_LOCALES, type AppLocale } from "./locales";
+import { deDE } from "./messages/de-DE";
+import { enUS } from "./messages/en-US";
+import { frFR } from "./messages/fr-FR";
+import { jaJP } from "./messages/ja-JP";
+import { koKR } from "./messages/ko-KR";
+import { zhCN } from "./messages/zh-CN";
+import { personalAppearanceMessages } from "./personal-appearance-messages";
+import { personalAvatarMessages } from "./personal-avatar-messages";
+import { membershipMessages } from "./membership-messages";
 
-type Bundle = Record<string, unknown>;
+const CORE_CATALOGS: Record<AppLocale, object> = { "zh-CN": zhCN, "en-US": enUS, "fr-FR": frFR, "de-DE": deDE, "ja-JP": jaJP, "ko-KR": koKR };
 
-const BUNDLE_LOADERS: Record<AppLocale, () => Promise<{ bundle: Bundle }>> = {
-    "zh-CN": () => import("./bundles/zh-CN"),
-    "en-US": () => import("./bundles/en-US"),
-    "fr-FR": () => import("./bundles/fr-FR"),
-    "de-DE": () => import("./bundles/de-DE"),
-    "ja-JP": () => import("./bundles/ja-JP"),
-    "ko-KR": () => import("./bundles/ko-KR"),
-};
-
-const initialLocale = useLocaleStore.getState().locale;
-const resources: Resource = {};
-
-/** 只加载当前语言；非中文再加载中文兜底，避免把六种语言全部塞进首屏。 */
-async function loadLocaleBundle(locale: AppLocale): Promise<Bundle> {
-    const module = await BUNDLE_LOADERS[locale]();
-    return module.bundle;
+/** 每种语言 = 公共目录 + 各页面区域目录（区域名作为顶级命名空间）。 */
+function buildResources(): Resource {
+    return Object.fromEntries(
+        SUPPORTED_LOCALES.map(({ code }) => [
+            code,
+            {
+                translation: {
+                    ...CORE_CATALOGS[code],
+                    personalAppearance: personalAppearanceMessages[code],
+                    personalAvatar: personalAvatarMessages[code],
+                    membership: membershipMessages[code],
+                    ...Object.fromEntries(Object.entries(AREA_CATALOGS).map(([area, catalog]) => [area, catalog[code]])),
+                },
+            },
+        ]),
+    );
 }
-
-const [initialBundle, fallbackBundle] = await Promise.all([
-    loadLocaleBundle(initialLocale),
-    initialLocale === DEFAULT_LOCALE ? Promise.resolve(null) : loadLocaleBundle(DEFAULT_LOCALE),
-]);
-
-resources[initialLocale] = { translation: initialBundle };
-if (fallbackBundle) resources[DEFAULT_LOCALE] = { translation: fallbackBundle };
 
 /**
  * 应用唯一的 i18next 实例。语言来自 useLocaleStore（本设备偏好，首次按浏览器语言），
- * 缺失的键回退到简体中文，保证未翻译的页面仍可用。
+ * 缺失的键回退到简体中文，保证未翻译的页面仍可用。资源随包内联，初始化同步完成。
  */
 export const i18n = i18next.createInstance();
 
-await i18n.use(initReactI18next).init({
-    resources,
-    lng: initialLocale,
+void i18n.use(initReactI18next).init({
+    resources: buildResources(),
+    lng: useLocaleStore.getState().locale,
     fallbackLng: DEFAULT_LOCALE,
     initAsync: false,
     returnNull: false,
     interpolation: { escapeValue: false },
 });
 
-const loadedLocales = new Set<AppLocale>([initialLocale, ...(fallbackBundle ? [DEFAULT_LOCALE] : [])]);
-
-async function ensureLocale(locale: AppLocale) {
-    if (loadedLocales.has(locale)) return;
-    const bundle = await loadLocaleBundle(locale);
-    i18n.addResourceBundle(locale, "translation", bundle, true, true);
-    loadedLocales.add(locale);
-}
-
 useLocaleStore.subscribe((state, previous) => {
-    if (state.locale !== previous.locale) {
-        void ensureLocale(state.locale).then(() => i18n.changeLanguage(state.locale));
-    }
+    if (state.locale !== previous.locale) void i18n.changeLanguage(state.locale);
 });
 
 /** 当前界面语言；用于 Intl 日期与数字格式化。 */

@@ -79,7 +79,6 @@ type AdminNavigationItem = {
     shortLabel: string;
     keywords?: string;
     icon: ReactNode;
-    requireFeature?: "frontendModelsEnabled";
 };
 
 type AdminNavigationGroup = { key: string; label: string; items: AdminNavigationItem[] };
@@ -122,7 +121,7 @@ const adminNavigation: AdminNavigationGroup[] = [
         items: [
             { path: "/admin/channels", keywords: "渠道 模型 API Key 密钥 上游 定价 协议", label: "渠道与模型", shortLabel: "渠道", icon: <RadioTower className="size-4" /> },
             { path: "/admin/request-protocols", keywords: "请求协议 接口 供应商 映射 声明式 插件 版本", label: "请求协议", shortLabel: "协议", icon: <PlugZap className="size-4" /> },
-            { path: "/admin/models", keywords: "前台模型 逻辑模型 能力", label: "前台模型", shortLabel: "模型", icon: <Layers3 className="size-4" />, requireFeature: "frontendModelsEnabled" },
+            { path: "/admin/models", keywords: "前台模型 逻辑模型 能力", label: "前台模型", shortLabel: "模型", icon: <Layers3 className="size-4" /> },
             { path: "/admin/supply", keywords: "供给 OHLao 余额 倍率 健康 能力矩阵 参数 区域 路由", label: "供给与能力", shortLabel: "供给", icon: <Gauge className="size-4" /> },
         ],
     },
@@ -187,10 +186,6 @@ function findAdminNavigation(pathname: string) {
     return undefined;
 }
 
-function visibleNavigationGroups(features: Partial<Record<"frontendModelsEnabled", boolean>>) {
-    return adminNavigation.map((group) => ({ ...group, items: group.items.filter((item) => !item.requireFeature || features[item.requireFeature]) })).filter((group) => group.items.length > 0);
-}
-
 // v2：从“全部展开”改为默认只展开当前所在分组，菜单更紧凑。
 const expandedGroupsStorageKey = "admin-nav-expanded-groups-v2";
 
@@ -220,8 +215,7 @@ export function AdminShell() {
 
 function AdminShellLayout() {
     const { density } = useAdminDensity();
-    const features = useUserStore((state) => state.features);
-    const searchEntries = visibleNavigationGroups(features).flatMap((group) => group.items.map((item) => ({ path: item.path, label: item.label, group: group.label, keywords: item.keywords })));
+    const searchEntries = adminNavigation.flatMap((group) => group.items.map((item) => ({ path: item.path, label: item.label, group: group.label, keywords: item.keywords })));
     const appearance = useAppearanceStore((state) => state.appearance);
     const [collapsed, setCollapsed] = useState(readWorkspaceSidebarCollapsed);
     const dark = useThemeStore((state) => state.theme === "dark");
@@ -395,13 +389,10 @@ function AdminThemeButton() {
 }
 
 function MobileAdminNavigation() {
-    const features = useUserStore((state) => state.features);
     const location = useLocation();
-    const visibleGroups = visibleNavigationGroups(features);
-    // 与桌面侧栏同一规则按前缀匹配；当前页可能因功能关闭而不在菜单里但仍可直达。
     const current = findAdminNavigation(location.pathname);
     const currentItem = current?.item;
-    const menuItems: MenuProps["items"] = visibleGroups.map((group) => ({
+    const menuItems: MenuProps["items"] = adminNavigation.map((group) => ({
         type: "group",
         key: `group-${group.key}`,
         label: group.label,
@@ -444,9 +435,8 @@ function MobileAdminNavigation() {
 }
 
 function AdminNavigation({ collapsed }: { collapsed: boolean }) {
-    const features = useUserStore((state) => state.features);
     const location = useLocation();
-    const groups = visibleNavigationGroups(features);
+    const groups = adminNavigation;
     const currentGroupKey = findAdminNavigation(location.pathname)?.group.key;
     const [expandedGroups, setExpandedGroups] = useState(() => readExpandedGroups(currentGroupKey));
 

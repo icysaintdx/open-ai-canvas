@@ -7,7 +7,7 @@ import { imageQualityLabel } from "@/lib/image-quality";
 import { canvasThemes, type CanvasTheme } from "@/lib/canvas-theme";
 import { modelCapabilityConfigFor, videoDraftCapabilityFor, videoDurationOptions } from "@/lib/model-capabilities";
 import { formatPriceRange, modelQuoteDescription, modelQuoteRequest, normalizeTierResolution, priceTierSummaryLabel, priceTiersForCurrentSelection, tokenPriceRuleDescription } from "@/lib/model-pricing";
-import { compatibleModelInGroup, configuredModelDisplayName, modelCompatibilityError, resolveCompatibleModel, type ModelRequirements } from "@/lib/model-selection";
+import { compatibleModelInGroup, configuredModelDisplayName, isPlatformPickerModel, modelCompatibilityError, resolveCompatibleModel, type ModelRequirements } from "@/lib/model-selection";
 import { groupModelsForPicker, isDirectSystemModel, modelChannelLabel, type ModelPickerGroup } from "@/lib/model-picker-groups";
 import { cn } from "@/lib/utils";
 import { modelDisplayName, modelIcon, modelOptionName, resolveModelChannel, selectableModelsByCapability, type AiConfig, type ModelCapability } from "@/stores/use-config-store";
@@ -112,7 +112,7 @@ export function ModelPicker({
     const current = options.includes(resolvedCurrent) ? resolvedCurrent : "";
     const currentPrice = modelMenuPrice(config, current, capability, false, requirements);
     const quoteRequest = useMemo(() => modelQuoteRequest(config, current, capability, requirements), [capability, config, current, requirements]);
-    const [routeQuote, setRouteQuote] = useState<LogicalModelQuote | undefined>();
+    const [routeQuote, setRouteQuote] = useState<{ request: typeof quoteRequest; quote: LogicalModelQuote }>();
     const creationVariant = variant === "creation";
     const currentChannel = current ? resolveModelChannel(config, current) : undefined;
     const isCurrentCustomChannel = Boolean(current && currentChannel && currentChannel.scope !== "system");
@@ -142,7 +142,9 @@ export function ModelPicker({
         const controller = new AbortController();
         setRouteQuote(undefined);
         quoteModel(quoteRequest, controller.signal)
-            .then((payload) => setRouteQuote(payload.quote))
+            .then((payload) => {
+                if (!controller.signal.aborted) setRouteQuote({ request: quoteRequest, quote: payload.quote });
+            })
             .catch(() => {
                 if (!controller.signal.aborted) setRouteQuote(undefined);
             });
@@ -267,7 +269,7 @@ export function ModelPicker({
                                         </span>
                                         <small className="canvas-model-picker-brand-meta">
                                             <span className="canvas-model-picker-brand-subtext">
-                                                {group.models.length} 个{group.kind === "product" ? "渠道" : "模型"}
+                                                {groupCountLabel(config, group)}
                                                 {group.scope ? ` · ${group.scope}` : ""}
                                             </span>
                                             <ModelRecentHealthTrack availability={groupAvailability(config, group)} />
@@ -296,7 +298,7 @@ export function ModelPicker({
                                             </span>
                                             <small className="canvas-model-picker-brand-meta">
                                                 <span className="canvas-model-picker-brand-subtext">
-                                                    {group.models.length} 个{group.kind === "product" ? "渠道" : "模型"}
+                                                    {groupCountLabel(config, group)}
                                                     {group.scope ? ` · ${group.scope}` : ""}
                                                 </span>
                                                 <ModelRecentHealthTrack availability={groupAvailability(config, group)} />
@@ -492,7 +494,7 @@ export function ModelPicker({
                             )}
                         </span>
                         {isCurrentCustomChannel ? <span className="shrink-0 rounded px-2 py-0.5 text-[var(--fs-label)] font-medium leading-none bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/25">个人</span> : null}
-                        {showSelectedPrice && creditsEnabled ? <ModelPrice price={currentPrice} quote={routeQuote} compact /> : null}
+                        {showSelectedPrice && creditsEnabled ? <ModelPrice price={currentPrice} quote={routeQuote?.request === quoteRequest ? routeQuote?.quote : undefined} compact /> : null}
                     </span>
                     <ChevronDown className={cn("canvas-model-picker-chevron", open && "is-open")} aria-hidden="true" />
                 </button>
@@ -661,9 +663,9 @@ function modelMenuPrice(config: AiConfig, model: string, capability?: ModelCapab
     if (cost.pricePolicy === "channel") {
         const tiers = cost.logicalPriceTiers || [];
         if (!tiers.length) return null;
-        const matched = summary ? tiers : priceTiersForCurrentSelection(tiers, capability, config, requirements);
-        if (!summary && !matched.length) return { kind: "tiers", label: "当前规格无报价", compactLabel: "当前规格无报价", title: "请调整参数，或选择支持当前规格的渠道" };
-        return channelTierPriceSummary(matched.length ? matched : tiers, tiers, capability);
+        const matched = summary && !cost.logicalModelId ? tiers : priceTiersForCurrentSelection(tiers, capability, { ...config, model }, requirements);
+        if (!matched.length) return { kind: "tiers", label: "当前规格无报价", compactLabel: "当前规格无报价", title: "请调整参数，或选择支持当前规格的渠道" };
+        return channelTierPriceSummary(matched, tiers, capability);
     }
     if (cost.billingMode === "token") {
         const rate = cost.outputTokenPriceMicrocredits;
@@ -676,7 +678,7 @@ function modelMenuPrice(config: AiConfig, model: string, capability?: ModelCapab
 
 function pickerModelDisplayName(config: AiConfig, model: string, showConfiguredModelName: boolean) {
     const name = showConfiguredModelName ? configuredModelDisplayName(config, model) : modelDisplayName(config, model);
-    return isDirectSystemModel(config, model) ? `${name} · ${modelChannelLabel(config, model)}` : name;
+    return isPlatformPickerModel(config, model) ? `${name} · ${modelChannelLabel(config, model)}` : name;
 }
 
 function pickerModelOptionLabel(config: AiConfig, model: string, showConfiguredModelName: boolean) {
@@ -691,7 +693,7 @@ function pickerModelOptionLabel(config: AiConfig, model: string, showConfiguredM
 function triggerLabelParts(config: AiConfig, model: string, creationVariant: boolean, showConfiguredModelName: boolean): { primary: string; secondary: string } {
     const displayName = showConfiguredModelName ? configuredModelDisplayName(config, model) : modelDisplayName(config, model);
     let secondary = "";
-    if (isDirectSystemModel(config, model)) {
+    if (isPlatformPickerModel(config, model)) {
         secondary = modelChannelLabel(config, model);
     } else if (!creationVariant) {
         const channel = resolveModelChannel(config, model);
@@ -792,6 +794,13 @@ function modelAvailability(config: AiConfig, model: string): PublicChannelModelA
     if (!model) return undefined;
     const channel = resolveModelChannel(config, model);
     return channel.modelCosts?.find((item) => item.model === modelOptionName(model))?.availability;
+}
+
+function groupCountLabel(config: AiConfig, group: ModelPickerGroup) {
+    if (group.kind === "channel") return `${group.models.length} 个模型`;
+    const direct = group.models.filter((item) => isDirectSystemModel(config, item.models[0])).length;
+    if (!direct) return `${group.models.length} 种售卖方式`;
+    return `${group.models.length} 个${direct === group.models.length ? "渠道" : "选项"}`;
 }
 
 function groupAvailability(config: AiConfig, group: ModelPickerGroup): PublicChannelModelAvailability | undefined {

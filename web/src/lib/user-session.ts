@@ -207,13 +207,13 @@ export function refreshSystemChannels(): Promise<void> {
 }
 
 // 目录仅接受系统渠道模型，避免畸形响应被当成空目录写入配置。
-function modelCatalogChannels(catalog: ModelCatalogResponse): ModelChannel[] {
+export function modelCatalogChannels(catalog: ModelCatalogResponse): ModelChannel[] {
     if (catalog.source === "system") {
         if (!Array.isArray(catalog.channels)) throw new Error("模型目录响应缺少系统渠道列表");
         // 只有后台把展示形态切成 product 时才注入商品渠道；channel 模式完全走历史路径。
         const products = catalog.displayMode === "product" && Array.isArray(catalog.models) ? catalog.models : [];
-        const channels = systemChannelModelChannels(catalog.channels, new Set(products.map((product) => product.id)));
         const managed = logicalModelChannel(products);
+        const channels = systemChannelModelChannels(catalog.channels, new Set(managed?.models));
         return managed ? [managed, ...channels] : channels;
     }
     throw new Error("模型目录响应来源无效");
@@ -223,23 +223,18 @@ function modelCatalogChannels(catalog: ModelCatalogResponse): ModelChannel[] {
 // 请求时只携带 logicalModelId，由后台按人工优先级/权重选择线路并计费。
 export function logicalModelChannel(products: PublicLogicalModel[]): ModelChannel | undefined {
     if (!products.length) return undefined;
-    const seen = new Set<string>();
     const costs = products
-        .filter((product) => product.available !== false)
+        .filter((product) => product.available && product.id.trim() && product.name.trim())
         .map((product) => {
-            // 同名商品（如图片/视频同名）用能力后缀区分，保证渠道内模型名唯一。
-            const base = product.name.trim();
-            let model = base;
-            if (seen.has(base)) {
-                let index = 2;
-                model = `${base}（${product.capability}）`;
-                while (seen.has(model)) model = `${base}（${product.capability}${index++}）`;
-            }
-            seen.add(model);
+            const name = product.name.trim();
+            const quality = name.match(/[\s·_-]*[（(]?(满血|特惠|官转|管转)[）)]?$/);
+            const displayName = name.slice(0, quality?.index).trim() || name;
+            const fixed = product.capability === "video" ? "按条" : product.capability === "image" ? "按张" : "按次";
+            const billing = { fixed_request: fixed, per_second: "按秒", token: "按 Token", image_usage: "按用量" }[product.billingMode];
             return {
-                model,
-                displayName: product.name,
-                channelLabel: product.name,
+                model: product.id,
+                displayName,
+                channelLabel: quality && displayName !== name ? `${billing}·${quality[1]}` : billing,
                 tags: [],
                 description: product.description,
                 icon: product.icon || "",

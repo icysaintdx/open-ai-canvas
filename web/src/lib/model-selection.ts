@@ -98,13 +98,18 @@ export function isDirectSystemModel(config: AiConfig, value: string) {
     return channel.scope === "system" && channel.id !== PUBLIC_MODEL_CATALOG_ID && !cost?.logicalModelId;
 }
 
+export function isPlatformPickerModel(config: AiConfig, value: string) {
+    const channel = resolveModelChannel(config, value);
+    return (channel.scope === "system" && channel.id === PUBLIC_MODEL_CATALOG_ID) || isDirectSystemModel(config, value);
+}
+
 export function groupModelsByDisplayName(config: AiConfig, models: string[]): DisplayModelGroup[] {
     const groups = new Map<string, DisplayModelGroup>();
     models.forEach((model) => {
         const channel = resolveModelChannel(config, model);
         const label = configuredModelDisplayName(config, model);
         // 平台直连模型是独立的渠道 SKU；同名只用于菜单展示，不能合并能力或自动改选。
-        const key = isDirectSystemModel(config, model) ? JSON.stringify([channel.id, modelOptionName(model)]) : `${channel.id}\u0000${label.toLocaleLowerCase()}`;
+        const key = isPlatformPickerModel(config, model) ? JSON.stringify([channel.id, modelOptionName(model)]) : `${channel.id}\u0000${label.toLocaleLowerCase()}`;
         const current = groups.get(key);
         if (current) current.models.push(model);
         else groups.set(key, { key, label, models: [model] });

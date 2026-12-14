@@ -116,16 +116,12 @@ func (s *Service) dramaModelOptions(userID string, capability string) ([]DramaMo
 		}
 		options = append(options, s.dramaModelOption(choice, capability, icon))
 	}
-	frontendEnabled, err := s.FeatureEnabled(FeatureFrontendModels)
+	catalog, err := s.ModelCatalog(access, nil)
 	if err != nil {
 		return nil, nil, err
 	}
-	if frontendEnabled {
-		models, err := s.PublicLogicalModels(access, nil)
-		if err != nil {
-			return nil, nil, err
-		}
-		for _, item := range models {
+	if catalog.DisplayMode == ModelCatalogDisplayModeProduct {
+		for _, item := range catalog.Models {
 			if normalizeCapability(item.Capability) != capability {
 				continue
 			}
@@ -139,13 +135,9 @@ func (s *Service) dramaModelOptions(userID string, capability string) ([]DramaMo
 			add(DramaModelChoice{LogicalModelID: item.ID, Label: item.Name, PriceLabel: price}, "l:"+item.ID, item.Icon, item.Available)
 		}
 	}
-	catalog, err := s.ModelCatalog(access, nil)
-	if err != nil {
-		return nil, nil, err
-	}
 	for _, channel := range catalog.Channels {
 		for _, item := range channel.Models {
-			if normalizeCapability(item.Capability) != capability {
+			if item.CoveredByLogicalModelID != "" || normalizeCapability(item.Capability) != capability {
 				continue
 			}
 			label := firstNonEmpty(item.DisplayName, item.ModelKey)
