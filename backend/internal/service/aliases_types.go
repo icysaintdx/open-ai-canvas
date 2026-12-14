@@ -194,6 +194,7 @@ type (
 	DiagnosticPreview                      = app.DiagnosticPreview
 	DiagnosticRuntime                      = app.DiagnosticRuntime
 	DrawingEngineSetting                   = app.DrawingEngineSetting
+	ModelCatalogDisplayModeSetting         = app.ModelCatalogDisplayModeSetting
 	EagleAddItemRequest                    = app.EagleAddItemRequest
 	EagleCreatedItem                       = app.EagleCreatedItem
 	EagleFile                              = app.EagleFile

@@ -415,6 +415,7 @@ func (r *Repository) SaveLogicalModelBundle(item *model.LogicalModel, revision *
 				"enabled":                        item.Enabled,
 				"sort_order":                     item.SortOrder,
 				"source_channel_model_id":        item.SourceChannelModelID,
+				"auto_sync_routes":               item.AutoSyncRoutes,
 				"price_policy":                   item.PricePolicy,
 				"billing_mode":                   item.BillingMode,
 				"unit_price_microcredits":        item.UnitPriceMicrocredits,

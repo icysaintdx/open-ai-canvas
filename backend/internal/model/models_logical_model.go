@@ -26,6 +26,13 @@ type LogicalModel struct {
 	// SourceChannelModelID 标识这个前台目录项由哪个系统渠道模型投影而来。
 	// 管理员不再重复维护能力和价格，渠道模型保存时会创建新的前台 revision。
 	SourceChannelModelID        string `json:"sourceChannelModelId,omitempty" gorm:"size:36;index"`
+	// AutoManaged 表示该商品由「自动聚合」按归一化模型名把同名渠道 SKU 归并而来；
+	// 创建后默认停用，需管理员确认上架。AutoSyncRoutes 为 true 时，后续同步只追加新线路、
+	// 不改动管理员设置过的优先级和权重。
+	AutoManaged    bool `json:"autoManaged" gorm:"index"`
+	AutoSyncRoutes bool `json:"autoSyncRoutes"`
+	// AggregateKey 是聚合分组键（能力类型 + 归一化模型名），用于把新增渠道 SKU 归回同一商品。
+	AggregateKey string `json:"-" gorm:"size:200;index"`
 	PricePolicy                 string `json:"pricePolicy" gorm:"size:24;default:unified"`
 	BillingMode                 string `json:"billingMode" gorm:"size:32"`
 	UnitPriceMicrocredits       int64  `json:"unitPriceMicrocredits"`

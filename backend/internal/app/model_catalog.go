@@ -20,11 +20,16 @@ const (
 )
 
 // ModelCatalogResponse 是创作端模型选择的统一读模型。
-// Channels 为唯一数据源；Models 固定为空，两个集合始终序列化为数组。
+// Channels 是渠道 SKU 目录；Models 是已发布的前台模型商品（逻辑模型），
+// 同一渠道模型被某条已启用商品的线路覆盖时，PublicChannelModel.CoveredByLogicalModelID 指向该商品，
+// 创作端默认只展示商品，被覆盖的渠道 SKU 折叠为“已归入商品”供管理员查看。
 type ModelCatalogResponse struct {
-	Source   ModelCatalogSource     `json:"source"`
-	Models   []PublicLogicalModel   `json:"models"`
-	Channels []PublicChannelCatalog `json:"channels"`
+	Source ModelCatalogSource `json:"source"`
+	// DisplayMode 决定前台选择器形态：channel=一级渠道（历史形态，默认）；product=一级模型商品。
+	// 只有 product 时前端才注入“平台模型”虚拟渠道，并隐藏已被商品接管的渠道 SKU。
+	DisplayMode string              `json:"displayMode"`
+	Models      []PublicLogicalModel `json:"models"`
+	Channels    []PublicChannelCatalog `json:"channels"`
 	// DisplayGroupOrder 是一级目录的展示顺序；未配置时为空，前台按名称排序。
 	DisplayGroupOrder []string `json:"displayGroupOrder,omitempty"`
 }
@@ -89,6 +94,8 @@ type PublicChannelModel struct {
 	Availability     *PublicModelAvailability      `json:"availability,omitempty"`
 	// ReferenceVideoBilling 仅视频模型可能为 true：挂参考视频的请求按带参考视频价格另计费。
 	ReferenceVideoBilling bool `json:"referenceVideoBilling"`
+	// CoveredByLogicalModelID 非空表示该渠道 SKU 已作为某条已发布商品的线路，创作端默认折叠。
+	CoveredByLogicalModelID string `json:"coveredByLogicalModelId,omitempty"`
 }
 
 // PublicChannelModelPriceTier 公开的渠道模型价格档（脱敏）
@@ -117,18 +124,29 @@ type PublicChannelModelPriceTier struct {
 	ReferenceVideoOutputTokenPriceMicrocredits int64 `json:"referenceVideoOutputTokenPriceMicrocredits"`
 }
 
-// ModelCatalog 的创作端目录始终来自系统渠道模型，不反查逻辑模型或路由。
+// ModelCatalog 的创作端目录由系统渠道 SKU 和已发布的前台模型商品两部分组成。
 // 系统渠道目录只负责安全发布可解释的读模型；任务创建仍会用持久化能力与价格档再次强校验。
 // access 决定可见渠道和展示价格；价格档单价已按用户分组换算为实际扣费的微积分。
 func (s *Service) ModelCatalog(access *userGroupAccess, intent *ModelRequestIntent) (*ModelCatalogResponse, error) {
 	// 两个集合都初始化成非 nil 空切片：空目录要发 []，不能因为“没有模型”而丢掉字段。
 	response := &ModelCatalogResponse{Models: []PublicLogicalModel{}, Channels: []PublicChannelCatalog{}}
-	channels, err := s.publicSystemChannelCatalog(access, intent)
+	covered, err := s.coveredChannelModels()
+	if err != nil {
+		return nil, err
+	}
+	channels, err := s.publicSystemChannelCatalog(access, intent, covered)
 	if err != nil {
 		return nil, err
 	}
 	response.Source = ModelCatalogSourceSystem
+	response.DisplayMode = s.publicModelCatalogDisplayMode()
 	response.Channels = append(response.Channels, channels...)
+	// 已发布商品（逻辑模型）一并发布；没有可用线路的商品 available=false，由前端置灰而不是隐藏。
+	if logicalModels, logicalErr := s.PublicLogicalModels(access, intent); logicalErr != nil {
+		slog.Warn("public logical models unavailable", "error", logicalErr)
+	} else {
+		response.Models = append(response.Models, logicalModels...)
+	}
 	if order, orderErr := s.publicModelGroupOrder(); orderErr == nil && len(order) > 0 {
 		response.DisplayGroupOrder = order
 	}
@@ -142,9 +160,33 @@ func (s *Service) ModelCatalog(access *userGroupAccess, intent *ModelRequestInte
 	return response, nil
 }
 
+// coveredChannelModels 返回“渠道模型 ID → 已发布商品 ID”的映射。
+// 只统计已启用、线路启用且权重大于 0 的商品；用户分组可见性在目录层另行过滤。
+func (s *Service) coveredChannelModels() (map[string]string, error) {
+	snapshot, err := s.routeCatalogSnapshot()
+	if err != nil {
+		return nil, err
+	}
+	covered := make(map[string]string)
+	for _, id := range snapshot.Ordered {
+		cached := snapshot.Models[id]
+		if !cached.Model.Enabled {
+			continue
+		}
+		for _, route := range cached.Routes {
+			if route.Route.Enabled && route.Route.Weight > 0 {
+				if _, exists := covered[route.ChannelModel.ID]; !exists {
+					covered[route.ChannelModel.ID] = cached.Model.ID
+				}
+			}
+		}
+	}
+	return covered, nil
+}
+
 // publicSystemChannelCatalog 组装普通用户可见的系统渠道读模型，不暴露密钥、Base URL 等执行凭证。
 // 这是读展示路径：单个损坏模型被隔离并记录诊断；仓储查询失败仍整体返回错误，避免伪装成空目录。
-func (s *Service) publicSystemChannelCatalog(access *userGroupAccess, intent *ModelRequestIntent) ([]PublicChannelCatalog, error) {
+func (s *Service) publicSystemChannelCatalog(access *userGroupAccess, intent *ModelRequestIntent, covered map[string]string) ([]PublicChannelCatalog, error) {
 	if access == nil {
 		return nil, Unauthorized("请先登录")
 	}
@@ -200,6 +242,10 @@ func (s *Service) publicSystemChannelCatalog(access *userGroupAccess, intent *Mo
 				continue
 			}
 			publicModels = append(publicModels, publicModel)
+		}
+
+		for index := range publicModels {
+			publicModels[index].CoveredByLogicalModelID = covered[publicModels[index].ID]
 		}
 
 		if len(publicModels) > 0 {

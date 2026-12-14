@@ -423,6 +423,8 @@ func (s *Service) SyncOHLaoSupplierWithCredentials(ctx context.Context, baseURL,
 	s.supplierSnapshot = snapshot
 	s.supplierSnapshotAt = time.Now()
 	s.supplierSnapshotMu.Unlock()
+	// 供给同步完成后刷新自动聚合商品（只追加线路/新建停用商品），后台执行不阻塞同步返回。
+	go s.autoAggregateLogicalModels()
 	return snapshot, nil
 }
 

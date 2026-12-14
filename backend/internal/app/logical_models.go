@@ -42,6 +42,11 @@ type LogicalModelRequest struct {
 	Routes         []LogicalRouteRequest `json:"routes"`
 	// SourceChannelModelID 仅供系统渠道同步流程使用，前台模型不再拥有独立的能力和价格真相。
 	SourceChannelModelID string `json:"-"`
+	// AutoSyncRoutes 为 nil 时保持原值；自动聚合创建的商品默认开启。
+	AutoSyncRoutes *bool `json:"autoSyncRoutes,omitempty"`
+	// AutoManaged / AggregateKey 只允许自动聚合流程写入，管理 API 不能伪造。
+	AutoManaged  bool   `json:"-"`
+	AggregateKey string `json:"-"`
 }
 
 type LogicalRouteRequest struct {
@@ -123,7 +128,10 @@ type AdminLogicalModel struct {
 	RevisionVersion    int                 `json:"revisionVersion"`
 	ConfigurationError string              `json:"configurationError,omitempty"`
 	AvailabilityError  string              `json:"availabilityError,omitempty"`
-	Routes             []AdminLogicalRoute `json:"routes"`
+	// AutoManaged / AutoSyncRoutes：自动聚合的商品标识及其“同步只追加线路”开关。
+	AutoManaged    bool                `json:"autoManaged"`
+	AutoSyncRoutes bool                `json:"autoSyncRoutes"`
+	Routes         []AdminLogicalRoute `json:"routes"`
 }
 
 type RouteSimulationCandidate struct {
@@ -209,7 +217,7 @@ func (s *Service) buildAdminLogicalModel(item model.LogicalModel, graph *reposit
 	for _, channelModel := range graph.ChannelModels {
 		channelModelByID[channelModel.ID] = channelModel
 	}
-	admin := AdminLogicalModel{PublicLogicalModel: publicLogicalModel(cachedLogicalModel{Model: item, ProductSpec: productSpec, Defaults: map[string]any{}}, false), Enabled: item.Enabled, ActiveRevisionID: graph.Revision.ID, RevisionVersion: graph.Revision.Version, Routes: []AdminLogicalRoute{}}
+	admin := AdminLogicalModel{PublicLogicalModel: publicLogicalModel(cachedLogicalModel{Model: item, ProductSpec: productSpec, Defaults: map[string]any{}}, false), Enabled: item.Enabled, ActiveRevisionID: graph.Revision.ID, RevisionVersion: graph.Revision.Version, AutoManaged: item.AutoManaged, AutoSyncRoutes: item.AutoSyncRoutes, Routes: []AdminLogicalRoute{}}
 	projectionRoutes := make([]cachedLogicalRoute, 0, len(graph.Routes))
 	for _, route := range graph.Routes {
 		channelModel, channelOK := channelModelByID[route.ChannelModelID]
@@ -515,6 +523,16 @@ func (s *Service) logicalModelBundle(actor *model.User, id string, req LogicalMo
 		item.LegacyModelIDsJSON = string(legacyJSON)
 	}
 	item.UpdatedAt = time.Now()
+	if req.AutoSyncRoutes != nil {
+		item.AutoSyncRoutes = *req.AutoSyncRoutes
+	}
+	if creating {
+		item.AutoManaged = req.AutoManaged
+		item.AggregateKey = strings.TrimSpace(req.AggregateKey)
+		if item.AutoManaged && req.AutoSyncRoutes == nil {
+			item.AutoSyncRoutes = true
+		}
+	}
 	revisionID, err := s.repo.NextPrefixedID("REVISION")
 	if err != nil {
 		return nil, nil, nil, false, err
@@ -527,7 +545,12 @@ func (s *Service) logicalModelBundle(actor *model.User, id string, req LogicalMo
 	if err != nil {
 		return nil, nil, nil, false, fmt.Errorf("序列化前台模型默认参数失败：%w", err)
 	}
-	revision := &model.LogicalModelRevision{ID: revisionID, LogicalModelID: item.ID, CapabilitySpecJSON: string(specJSON), DefaultOptionsJSON: string(defaultsJSON), CreatedBy: actor.ID, CreatedAt: time.Now()}
+	// 系统流程（供给同步后的自动聚合）没有操作人，CreatedBy 留空。
+	createdBy := ""
+	if actor != nil {
+		createdBy = actor.ID
+	}
+	revision := &model.LogicalModelRevision{ID: revisionID, LogicalModelID: item.ID, CapabilitySpecJSON: string(specJSON), DefaultOptionsJSON: string(defaultsJSON), CreatedBy: createdBy, CreatedAt: time.Now()}
 	routes := make([]model.LogicalModelRoute, 0, len(req.Routes))
 	seenChannelModels := make(map[string]bool, len(req.Routes))
 	structuralRouteSpecs := make([]CapabilitySpec, 0, len(req.Routes))

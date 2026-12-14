@@ -193,7 +193,11 @@ func TestPublicSystemChannelCatalogIsolatesCorruptModel(t *testing.T) {
 		}
 	}
 
-	catalog, err := svc.publicSystemChannelCatalog(testGroupAccess(svc), nil)
+	covered, err := svc.coveredChannelModels()
+	if err != nil {
+		t.Fatal(err)
+	}
+	catalog, err := svc.publicSystemChannelCatalog(testGroupAccess(svc), nil, covered)
 	if err != nil {
 		t.Fatal(err)
 	}
