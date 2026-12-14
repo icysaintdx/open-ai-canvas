@@ -81,7 +81,7 @@ func aggregateBillingModeOf(members []model.ChannelModel) string {
 // aggregateDisplayNameOf 生成前台一眼能认的官方模型名：去掉序号、输入容量段与按条/按秒字样。
 func aggregateDisplayNameOf(modelKey, displayName string) string {
 	name := strings.TrimSpace(displayName)
-	if name == "" {
+	if aggregatePlaceholderName(name) {
 		name = strings.TrimSpace(modelKey)
 	}
 	name = aggregateCallNumberPattern.ReplaceAllString(name, "")
@@ -92,6 +92,17 @@ func aggregateDisplayNameOf(modelKey, displayName string) string {
 		name = strings.TrimSpace(modelKey)
 	}
 	return name
+}
+
+// aggregatePlaceholderName 判断渠道里的占位展示名（未分类/其他/默认等）。
+// 这类名字把不同模型写成同一个词，不能当作聚合键或商品名，必须回落到模型键。
+func aggregatePlaceholderName(name string) bool {
+	switch strings.ToLower(strings.TrimSpace(name)) {
+	case "", "未分类", "未命名", "其他", "其它", "默认", "未知",
+		"unclassified", "uncategorized", "other", "others", "default", "unknown", "unnamed":
+		return true
+	}
+	return false
 }
 
 func aggregateCodeOf(modelKey, displayName string) string {

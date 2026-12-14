@@ -35,6 +35,12 @@ func TestAggregateDisplayNameStripsChannelNoise(t *testing.T) {
 	if got := aggregateDisplayNameOf("sd-2.0", ""); got != "sd-2.0" {
 		t.Fatalf("empty display name must fall back to model key, got %q", got)
 	}
+	if got := aggregateDisplayNameOf("gemini-nano-banana-3", "未分类"); got != "gemini-nano-banana-3" {
+		t.Fatalf("placeholder name must fall back to model key, got %q", got)
+	}
+	if aggregateKeyOf("image", "fixed_request", "gemini-nano-banana-3", "未分类") == aggregateKeyOf("image", "fixed_request", "gpt-image-2", "未分类") {
+		t.Fatal("不同模型不能因为都叫「未分类」被合成一个商品")
+	}
 }
 
 func TestNormalizeAggregateBillingKeepsMeteredFamiliesApart(t *testing.T) {
