@@ -481,6 +481,21 @@ var schemaMigrations = []migration{
 	{version: 128, name: "automation_workflows", checksum: "sha256:automation-workflows-v128", apply: func(tx *gorm.DB) error {
 		return tx.AutoMigrate(&model.WorkflowDefinition{}, &model.WorkflowRun{})
 	}},
+	{version: 129, name: "logical_model_auto_aggregate", checksum: "sha256:logical-model-auto-aggregate-v129", apply: func(tx *gorm.DB) error {
+		// 自动聚合商品需要记录来源标记、线路同步开关与聚合键；历史行按默认值补齐，不改动既有商品。
+		if !tx.Migrator().HasTable(&model.LogicalModel{}) {
+			return nil
+		}
+		for _, field := range []string{"AutoManaged", "AutoSyncRoutes", "AggregateKey"} {
+			if tx.Migrator().HasColumn(&model.LogicalModel{}, field) {
+				continue
+			}
+			if err := tx.Migrator().AddColumn(&model.LogicalModel{}, field); err != nil {
+				return err
+			}
+		}
+		return nil
+	}},
 }
 
 func migratePaymentReconciliationBillImport(tx *gorm.DB) error {
