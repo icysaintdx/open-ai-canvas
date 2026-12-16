@@ -2,7 +2,7 @@ import { canvasNodeToAsset, declaredCanvasNodeAssetCategory, findCanvasNodeAsset
 import { canvasVideoAssetPreviewUrl } from "@/lib/canvas/canvas-media-preview";
 import { readImageMeta } from "@/lib/image-utils";
 import { parseAssetStorageDocumentRecovering } from "@/lib/asset-storage-revision";
-import { parseBackendGenerationResult, type BackendGenerationResult } from "@/services/api/generation-task";
+import { generationAudioOutputs, parseBackendGenerationResult, type BackendGenerationResult } from "@/services/api/generation-task";
 import { ApiError } from "@/services/api/request";
 import { linkProjectAsset, moveProjectAsset, updateProjectAssetCategory } from "@/services/api/projects";
 import type { GenerationTask, GenerationTaskOutput } from "@/services/api/task-center";
@@ -358,6 +358,7 @@ function generationTaskResult(task: GenerationTask): BackendGenerationResult {
 
 export function projectGenerationTaskResult(task: GenerationTask, result?: BackendGenerationResult): GenerationTask {
     const projectedResult = result ?? generationTaskResult(task);
+    const audios = generationAudioOutputs(projectedResult);
     const outputs: GenerationTaskOutput[] = projectedResult.images?.length
         ? projectedResult.images.map((image, outputIndex) => ({
               outputIndex,
@@ -372,14 +373,12 @@ export function projectGenerationTaskResult(task: GenerationTask, result?: Backe
                     ...(projectedResult.video.storageKey ? { providerArtifactRef: projectedResult.video.storageKey } : {}),
                 },
             ]
-          : projectedResult.audio
-            ? [
-                  {
-                      outputIndex: 0,
-                      mediaType: "audio" as const,
-                      ...(projectedResult.audio.storageKey ? { providerArtifactRef: projectedResult.audio.storageKey } : {}),
-                  },
-              ]
+          : audios.length
+            ? audios.map((audio, outputIndex) => ({
+                  outputIndex,
+                  mediaType: "audio" as const,
+                  ...(audio.storageKey ? { providerArtifactRef: audio.storageKey } : {}),
+              }))
             : (task.outputs?.map((output) => ({ ...output })) ?? []);
 
     return {
@@ -557,7 +556,7 @@ async function generationOutputAsset(input: Parameters<MaterializeGenerationTask
         };
     }
 
-    const audio = result.audio;
+    const audio = generationAudioOutputs(result)[input.output.outputIndex];
     if (!audio) throw new Error("生成任务缺少音频输出");
     const stored = audio.storageKey
         ? {

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import localforage from "localforage";
 
 import { apiClient } from "@/services/api/request";
-import { materializeGenerationTaskAssets } from "@/services/project-asset-sync";
+import { materializeGenerationTaskAssets, projectGenerationTaskResult } from "@/services/project-asset-sync";
 import { initializeRemoteUserDataSession, resetRemoteUserDataSync } from "@/services/user-data-sync";
 import { createProviderNeutralGenerationTaskEffectStore } from "@/services/provider-neutral-generation-effects";
 import { ASSET_STORE_KEY, flushAssetStorePersistence, generationAssetId, useAssetStore, withAssetStorePersistenceSuppressed, type VideoAsset } from "@/stores/use-asset-store";
@@ -95,6 +95,30 @@ afterEach(async () => {
 });
 
 describe("已完成生成资产恢复", () => {
+    test("音频列表按序绑定，单曲别名不重复，重放保留第二首的位置和标题", async () => {
+        apiClient.defaults.adapter = async (config) => {
+            if (config.url !== "/resources/access") throw new Error("非预期资源请求");
+            const url = JSON.stringify(config.data).includes("track-1") ? "/track-1.mp3" : "/track-0.mp3";
+            return { config, headers: {}, status: 200, statusText: "OK", data: { code: 0, data: { items: [{ access: { url, delivery: "origin" } }] }, msg: "ok" } };
+        };
+        const audios = [157000, 184000].map((durationMs, index) => ({ durationMs, storageKey: "resource:track-" + index, dataUrl: "/track-" + index + ".mp3" }));
+        const audioTask = { ...task, type: "canvas_audio", outputs: undefined };
+        expect(projectGenerationTaskResult(audioTask, { audio: audios[0] }).outputs).toHaveLength(1);
+        const projected = projectGenerationTaskResult(audioTask, { audio: audios[0], audios });
+        expect(projected.outputs?.map((item) => item.providerArtifactRef)).toEqual(["resource:track-0", "resource:track-1"]);
+        const tracks = audios.map((track, index) => ({ ...asset("audio-" + index), kind: "audio" as const, data: { ...track, url: track.dataUrl, bytes: 100, mimeType: "audio/mpeg" }, metadata: { taskId: task.id, outputIndex: index } }));
+        withAssetStorePersistenceSuppressed(() => useAssetStore.setState({ assets: tracks }));
+        const outputs = projected.outputs!.map((item, index) => ({ ...item, materializedAssetId: tracks[index].id }));
+        const node = { id: "root", type: CanvasNodeType.Audio, title: "音乐", width: 300, height: 120, position: { x: 0, y: 0 } };
+        const apply = (nodes: CanvasNodeData[]) => applyMaterializedGenerationTaskResultToNodes(nodes, { ...projected, outputs }, outputs[0], "attach:audio", node.id);
+        const first = await apply([node]);
+        expect(first.nodes.map((item) => item.metadata?.assetId)).toEqual(["audio-0", "audio-1"]);
+        expect(first.nodes.map((item) => item.metadata?.durationMs)).toEqual([157000, 184000]);
+        const moved = { ...first.nodes[1], title: "备选", position: { x: 800, y: 120 } };
+        expect((await apply([first.nodes[0], moved])).nodes[1]).toEqual(moved);
+        expect((await apply(first.nodes)).nodes).toHaveLength(2);
+    });
+
     test("完成effect中的资产ID尚未加载时，定点查询并用于真实画布结果投影", async () => {
         const requests: string[] = [];
         apiClient.defaults.adapter = async (config) => {

@@ -37,6 +37,10 @@ export type BackendGenerationResult = {
     reasoning?: string;
 };
 
+export function generationAudioOutputs(result: BackendGenerationResult) {
+    return result.audios?.length ? result.audios : result.audio ? [result.audio] : [];
+}
+
 type BackendGenerationTaskOptions = {
     projectId?: string;
     mode: BackendGenerationMode;

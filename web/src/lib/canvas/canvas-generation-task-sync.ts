@@ -7,7 +7,7 @@ import { fitImageNodeSize, fitNodeSize, imageNodeSizeFromRatio, preserveImageNod
 import { compositeEmotionImage } from "@/lib/canvas/canvas-emotion";
 import { storeGeneratedAudio } from "@/services/api/audio";
 import { storeGeneratedVideo } from "@/services/api/video";
-import { parseBackendGenerationResult } from "@/services/api/generation-task";
+import { generationAudioOutputs, parseBackendGenerationResult } from "@/services/api/generation-task";
 import type { GenerationTask, GenerationTaskOutput } from "@/services/api/task-center";
 import { resolveMediaUrl, resolveVideoMediaUrl, type UploadedFile } from "@/services/file-storage";
 import { resolveImageUrl, uploadImage, type UploadedImage } from "@/services/image-storage";
@@ -282,10 +282,12 @@ export async function buildGenerationTaskNodeResult(node: CanvasNodeData, task: 
     }
 
     if (mode === "audio") {
-        if (!result.audio?.dataUrl) throw new Error("后端任务没有返回音频");
-        const audio = result.audio.storageKey
-            ? { url: await resolveMediaUrl(result.audio.storageKey, result.audio.dataUrl), storageKey: result.audio.storageKey, durationMs: result.audio.durationMs, bytes: result.audio.bytes || 0, mimeType: result.audio.mimeType || "audio/mpeg" }
-            : await storeGeneratedAudio(await (await fetch(result.audio.dataUrl)).blob(), result.audio.format || "mp3");
+        const track = generationAudioOutputs(result)[outputIndex];
+        if (!track?.dataUrl && !track?.storageKey) throw new Error("后端任务没有返回音频");
+        const audio = track.storageKey
+            ? { url: await resolveMediaUrl(track.storageKey, track.dataUrl), storageKey: track.storageKey, durationMs: track.durationMs, bytes: track.bytes || 0, mimeType: track.mimeType || "audio/mpeg" }
+            : await storeGeneratedAudio(await (await fetch(track.dataUrl)).blob(), track.format || "mp3");
+        if (!audio.url) throw new Error("音频结果资源不可用");
         return { ...node, type: CanvasNodeType.Audio, metadata: applyGeneratedMediaResultMetadata(node, audioMetadata(audio), { prompt, ...completedTaskMetadata(task) }, task.model) };
     }
 
@@ -378,7 +380,14 @@ export async function applyMaterializedGenerationTaskResultToNodes(nodes: Canvas
     } else if (asset.kind === "video") {
         result.video = { dataUrl: asset.data.url, ...asset.data };
     } else if (asset.kind === "audio") {
-        result.audio = { dataUrl: asset.data.url, ...asset.data };
+        const audios = [...generationAudioOutputs(result)];
+        for (const item of task.outputs?.length ? task.outputs : [output]) {
+            const track = useAssetStore.getState().assets.find((candidate) => candidate.id === item.materializedAssetId);
+            if (track?.kind !== "audio") throw new Error("生成任务音频输出素材不存在");
+            audios[item.outputIndex] = { dataUrl: track.data.url, ...track.data };
+        }
+        result.audios = audios;
+        result.audio = audios[0];
     } else {
         throw new Error("生成任务输出素材类型不支持画布节点");
     }
@@ -425,6 +434,10 @@ export function generationTaskOutputsApplied(node: CanvasNodeData, task: Generat
     }
     if (node.metadata?.layerExtraction?.extractionTaskId === task.id && node.metadata.content) return true;
     if (node.metadata?.taskId !== task.id || node.metadata.status !== "success" || !node.metadata.content) return false;
+    if (generationTaskMode(task) === "audio") {
+        const count = task.resultJson ? generationAudioOutputs(parseBackendGenerationResult(task)).length : task.outputs?.length || 1;
+        return count <= 1 || node.metadata.generationOutputCount === count;
+    }
     if (generationTaskMode(task) !== "image") return true;
     const count = parseBackendGenerationResult(task).images?.length || 1;
     return node.metadata.generationOutputCount === count || (count > 1 && (node.metadata.batchChildIds?.length || 0) >= count);
@@ -449,6 +462,22 @@ async function buildGenerationTaskNodeResults(node: CanvasNodeData, task: Genera
     const layered = Boolean(taskInput?.operation === "layered_generation" || taskInput?.layering?.layerCount || taskInput?.metadata?.layeredGeneration?.enabled || (node.metadata?.layeredGeneration?.enabled && images.length > 1));
     if (taskInput?.metadata?.layerDecomposition || layered) return buildImageLayerTaskResult(node, task, nodes);
     const resultNode = await buildGenerationTaskNodeResult(node, task, nodes);
+    if (generationTaskMode(task) === "audio") {
+        const count = generationAudioOutputs(parseBackendGenerationResult(task)).length;
+        const additionalNodes: CanvasNodeData[] = [];
+        for (let index = 1; index < count; index += 1) {
+            const id = `${node.id}:task:${task.id}:audio:${index}`;
+            if (nodes.some((item) => item.id === id)) continue;
+            const sibling = await buildGenerationTaskNodeResult(
+                { ...node, id, title: node.title + " · " + (index + 1), position: { x: node.position.x + index * (node.width + 32), y: node.position.y }, metadata: { prompt: node.metadata?.prompt } },
+                task,
+                nodes,
+                index,
+            );
+            additionalNodes.push({ ...sibling, metadata: { ...sibling.metadata, assetId: task.outputs?.find((item) => item.outputIndex === index)?.materializedAssetId } });
+        }
+        return { node: { ...resultNode, metadata: { ...resultNode.metadata, generationOutputCount: count } }, additionalNodes };
+    }
     if (images.length <= 1) return { node: resultNode, additionalNodes: [] as CanvasNodeData[] };
     const children: CanvasNodeData[] = [];
     for (let index = 0; index < images.length; index += 1) {
