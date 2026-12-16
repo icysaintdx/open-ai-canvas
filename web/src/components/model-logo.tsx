@@ -52,7 +52,7 @@ function loadIcon(icon?: string) {
     return promise;
 }
 
-export function ModelLogo({ icon: rawIcon, size = 18, className }: { icon?: string; size?: number; className?: string }) {
+export function ModelLogo({ icon: rawIcon, size = 18, className, fallback: Fallback = Cpu }: { icon?: string; size?: number; className?: string; fallback?: typeof Cpu }) {
     const icon = resolveIconId(rawIcon);
     const [Icon, setIcon] = useState<LobeIconComponent | undefined>(() => (icon ? iconRegistry.get(icon) : undefined));
     useEffect(() => {
@@ -69,7 +69,7 @@ export function ModelLogo({ icon: rawIcon, size = 18, className }: { icon?: stri
             cancelled = true;
         };
     }, [icon]);
-    if (!Icon) return <Cpu className={cn("shrink-0 text-foreground/45", className)} size={size} aria-hidden />;
+    if (!Icon) return <Fallback className={cn("shrink-0", Fallback === Cpu && "text-foreground/45", className)} size={size} aria-hidden />;
     return <Icon size={size} className={cn("shrink-0", className)} aria-hidden />;
 }
 

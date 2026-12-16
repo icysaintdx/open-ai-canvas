@@ -239,7 +239,8 @@ export function CreationComposer(props: ComposerProps) {
     const settingsError = mediaSettingIssues(props.config, props.mode, props.model)
         .map((item) => item.message)
         .join("；");
-    const canSubmit = Boolean(props.prompt.trim()) && !interactionBusy && !settingsError;
+    const missingVideoModel = props.mode === "video" && !props.model;
+    const canSubmit = Boolean(props.prompt.trim()) && !interactionBusy && !settingsError && !missingVideoModel;
     const creditsEnabled = useUserStore((state) => state.features.creditsEnabled);
     const userId = useUserStore((state) => state.user?.id);
     const priceChannel = resolveModelChannel(props.config, props.model);
@@ -651,7 +652,7 @@ export function CreationComposer(props: ComposerProps) {
                     }
                     onClick={interactionBusy ? undefined : props.onSubmit}
                     aria-label={actionLabel}
-                    title={!canSubmit && !interactionBusy ? "输入创作想法后即可生成" : actionLabel}
+                    title={missingVideoModel ? "请选择可用的视频模型" : !canSubmit && !interactionBusy ? "输入创作想法后即可生成" : actionLabel}
                 >
                     {showWorkingGlow ? <WorkingGlow active color="var(--creation-text)" radius="var(--button-radius)" /> : null}
                     {showCost ? (

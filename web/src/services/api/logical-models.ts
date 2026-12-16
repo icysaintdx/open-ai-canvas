@@ -281,7 +281,10 @@ export type PublicChannelModelPriceTier = {
     referenceVideoOutputTokenPriceMicrocredits?: number;
 };
 
+export type UnavailableVideoOption = { name: string; optionName: string; icon: string };
+
 export type ModelCatalogResponse = {
+    unavailableVideoOptions?: UnavailableVideoOption[];
     source: ModelCatalogSource;
     /** channel=一级渠道（历史形态）；product=一级模型商品（后台系统设置切换）。 */
     displayMode?: "channel" | "product";

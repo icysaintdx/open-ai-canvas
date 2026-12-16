@@ -24,6 +24,7 @@ const (
 // 同一渠道模型被某条已启用商品的线路覆盖时，PublicChannelModel.CoveredByLogicalModelID 指向该商品，
 // 创作端默认只展示商品，被覆盖的渠道 SKU 折叠为“已归入商品”供管理员查看。
 type ModelCatalogResponse struct {
+	UnavailableVideoOptions []VideoPreviewOption `json:"unavailableVideoOptions,omitempty"`
 	Source ModelCatalogSource `json:"source"`
 	// DisplayMode 决定前台选择器形态：channel=一级渠道（历史形态，默认）；product=一级模型商品。
 	// 只有 product 时前端才注入“平台模型”虚拟渠道，并隐藏已被商品接管的渠道 SKU。
@@ -32,6 +33,36 @@ type ModelCatalogResponse struct {
 	Channels    []PublicChannelCatalog `json:"channels"`
 	// DisplayGroupOrder 是一级目录的展示顺序；未配置时为空，前台按名称排序。
 	DisplayGroupOrder []string `json:"displayGroupOrder,omitempty"`
+}
+
+type VideoPreviewOption struct {
+	Name       string `json:"name"`
+	OptionName string `json:"optionName"`
+	Icon       string `json:"icon"`
+}
+
+func (s *Service) videoPreviewOptions(access *userGroupAccess, products []PublicLogicalModel) []VideoPreviewOption {
+	rows, err := s.repo.VideoPreviews()
+	if err != nil {
+		slog.Warn("video previews unavailable", "error", err)
+		return nil
+	}
+	seen := make(map[[2]string]bool)
+	for _, product := range products {
+		if product.Capability == "video" {
+			seen[[2]string{product.Name, product.OptionName}] = true
+		}
+	}
+	var options []VideoPreviewOption
+	for _, row := range rows {
+		key := [2]string{row.Name, row.OptionName}
+		if seen[key] || row.Name == "" || row.OptionName == "" || !access.allowsChannel(row.ChannelID) {
+			continue
+		}
+		seen[key] = true
+		options = append(options, VideoPreviewOption{row.Name, row.OptionName, row.Icon})
+	}
+	return options
 }
 
 // PublicModelAvailability is the historical signal shown next to a model
@@ -138,6 +169,9 @@ func (s *Service) ModelCatalog(access *userGroupAccess, intent *ModelRequestInte
 			return nil, err
 		}
 		response.Models = append(response.Models, logicalModels...)
+		if intent == nil {
+			response.UnavailableVideoOptions = s.videoPreviewOptions(access, logicalModels)
+		}
 		covered, err = s.coveredChannelModels(logicalModels...)
 		if err != nil {
 			return nil, err

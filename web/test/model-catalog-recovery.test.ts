@@ -38,6 +38,22 @@ afterEach(() => {
     setActiveUserScope(null);
 });
 
+test("视频预告只保留在商品模式会话内，切换账号、渠道模式或缺省字段均清空", async () => {
+    const previews = [{ name: "Veo", optionName: "预告独有名称", icon: "Google" }];
+    const product = { source: "system", displayMode: "product", channels: [], unavailableVideoOptions: previews } as const;
+    for (const next of [{ ...product, displayMode: "channel" }, { ...product, unavailableVideoOptions: undefined }, null]) {
+        get.mockResolvedValueOnce(product);
+        await refreshSystemChannels();
+        expect(useModelCatalogStore.getState().unavailableVideoOptions).toEqual(previews);
+        expect(JSON.stringify(useConfigStore.getState().config)).not.toContain("预告独有名称");
+        if (next) {
+            get.mockResolvedValueOnce(next);
+            await refreshSystemChannels();
+        } else enter("catalog-user-b");
+        expect(useModelCatalogStore.getState().unavailableVideoOptions).toBeUndefined();
+    }
+});
+
 test("目录请求失败保留已加载的配置，重试成功后才更新", async () => {
     await refreshSystemChannels();
     const previous = useConfigStore.getState().config;

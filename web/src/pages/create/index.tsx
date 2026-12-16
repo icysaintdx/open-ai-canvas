@@ -307,7 +307,8 @@ export default function CreatePage() {
         }),
         [attachments, config, preferredModel, count, hasPrompt, imageResolution, imageParameters, mode, quality, ratio, seconds, videoQuality],
     );
-    const selectedModel = resolveCompatibleModel(config, preferredModel, modelRequirements) || preferredModel;
+    const candidateModel = resolveCompatibleModel(config, preferredModel, modelRequirements) || preferredModel;
+    const selectedModel = mode === "video" && !selectableModelsByCapability(config, mode).includes(candidateModel) ? "" : candidateModel;
     const generationConfig = useMemo(
         () =>
             mode === "video"

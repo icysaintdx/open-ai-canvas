@@ -53,10 +53,10 @@ beforeEach(() => {
     reloads = 0;
     missingConfigurations = 0;
     useUserStore.setState((state) => ({ user, hydrated: true, features: { ...state.features, creditsEnabled: false, customChannelsEnabled: false } }));
-    useModelCatalogStore.setState({ status: "ready" });
+    useModelCatalogStore.setState({ status: "ready", unavailableVideoOptions: undefined });
 });
 
-async function mount(initial = "picker-test::image-a", settings: { config?: typeof config; live?: boolean; modelFilter?: (model: string) => boolean; catalogSource?: "provided"; startClosed?: boolean } = {}) {
+async function mount(initial = "picker-test::image-a", settings: { capability?: "video"; config?: typeof config; live?: boolean; modelFilter?: (model: string) => boolean; catalogSource?: "provided"; startClosed?: boolean } = {}) {
     const changes: string[] = [];
     function Harness() {
         const [value, setValue] = useState(initial);
@@ -65,7 +65,7 @@ async function mount(initial = "picker-test::image-a", settings: { config?: type
             <ModelPicker
                 config={settings.live ? storedConfig : settings.config || config}
                 value={value}
-                capability="image"
+                capability={settings.capability ?? "image"}
                 showSelectedPrice={false}
                 onMissingConfig={() => missingConfigurations++}
                 modelFilter={settings.modelFilter}
@@ -108,6 +108,54 @@ afterEach(async () => {
     document.body.innerHTML = "";
 });
 afterAll(() => dom.happyDOM.abort());
+
+const previews = [{ name: "其他视频模型", optionName: "可灵预告", icon: "Kling" }];
+
+test("全灰视频目录可展开，两级都有图标且不能触发选中或配置跳转", async () => {
+    useModelCatalogStore.setState({ unavailableVideoOptions: previews });
+    const { changes } = await mount("", { capability: "video", config: defaultConfig });
+    for (const label of ["其他视频模型", "可灵预告"]) {
+        const item = button(label);
+        expect(item.disabled).toBe(true);
+        expect(item.type).toBe("button");
+        expect(item.textContent).toContain("暂无可用线路");
+        expect(item.querySelector("svg")).not.toBeNull();
+        await click(label);
+    }
+    expect(menu().querySelector('[aria-selected="true"]')).toBeNull();
+    expect(missingConfigurations).toBe(0);
+    expect(changes).toEqual([]);
+});
+
+test("混合视频目录只允许选择真实模型", async () => {
+    const video = createModelChannel({
+        id: "videos",
+        name: "视频",
+        scope: "system",
+        models: ["seedance"],
+        modelCosts: [{ model: "seedance", displayName: "其他视频模型", channelLabel: "真实选项", icon: "ByteDance", capability: "video", unitPriceMicrocredits: 0, capabilityConfig: defaultModelCapabilityConfig("seedance", "seedance") }],
+    });
+    const videoConfig = normalizeConfigSnapshot({ config: { ...defaultConfig, channels: [video], videoModel: "videos::seedance", videoModels: ["videos::seedance"] } }).config;
+    useModelCatalogStore.setState({ unavailableVideoOptions: previews });
+    const { changes } = await mount("videos::seedance", { capability: "video", config: videoConfig });
+    expect(button("其他视频模型").disabled).toBe(false);
+    expect(button("真实选项").querySelector(".canvas-model-picker-option-logo svg")).not.toBeNull();
+    expect(button("可灵预告").disabled).toBe(true);
+    await click("可灵预告");
+    expect(changes).toEqual([]);
+    await click("真实选项");
+    expect(changes).toEqual(["videos::seedance"]);
+});
+
+test("独立目录和图片选择器不接入视频预告", async () => {
+    useModelCatalogStore.setState({ unavailableVideoOptions: previews });
+    await mount("");
+    expect(button("其他视频模型")).toBeUndefined();
+    await act(async () => roots.pop()!.unmount());
+    document.body.innerHTML = "";
+    await mount("", { capability: "video", catalogSource: "provided" });
+    expect(button("其他视频模型")).toBeUndefined();
+});
 
 test("目录加载失败提供重试而不误跳配置，恢复后可选择模型", async () => {
     useConfigStore.setState({ config: defaultConfig });

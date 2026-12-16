@@ -14,6 +14,20 @@ func (r *Repository) CreateSupplierSnapshot(snapshot *model.SupplierSnapshot) er
 	return r.db.Create(snapshot).Error
 }
 
+func (r *Repository) UpdateSupplierTierCost(tier model.ChannelModelPriceTier, amount int64, stamp time.Time) error {
+	result := r.db.Model(&model.ChannelModelPriceTier{}).
+		Where("id = ? AND channel_model_id = ? AND enabled = ? AND updated_at = ?", tier.ID, tier.ChannelModelID, tier.Enabled, tier.UpdatedAt).
+		Where("cost_configured = ? AND cost_unit_price_microcredits = ?", tier.CostPricing.Configured, tier.CostPricing.UnitPriceMicrocredits).
+		UpdateColumns(map[string]any{"cost_configured": true, "cost_unit_price_microcredits": amount, "updated_at": stamp})
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected != 1 {
+		return ErrTaskStateConflict
+	}
+	return nil
+}
+
 func (r *Repository) LockSupplierCatalog(id string) (*model.SupplierSnapshot, error) {
 	var row model.SupplierSnapshot
 	err := r.db.Clauses(clause.Locking{Strength: "UPDATE"}).First(&row, "id = ?", id).Error

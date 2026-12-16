@@ -15,6 +15,32 @@ func setCatalogModeForTest(t *testing.T, svc *Service, mode string) {
 	}
 }
 
+func TestVideoPreviewIsSeparateFromBookableModels(t *testing.T) {
+	svc, db, _, _ := creationTestService(t)
+	setCatalogModeForTest(t, svc, ModelCatalogDisplayModeProduct)
+	for _, code := range []string{"preview-video-flash", "private-draft"} {
+		item := model.LogicalModel{ID: code, Code: code, Name: "Flash", OptionName: code, Capability: "video", Icon: "ByteDance"}
+		if err := db.Create(&item).Error; err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Model(&item).Update("enabled", false).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	catalog, err := svc.ModelCatalogForGuest()
+	if err != nil || len(catalog.UnavailableVideoOptions) != 1 || catalog.UnavailableVideoOptions[0].OptionName != "preview-video-flash" || len(catalog.Models) != 0 {
+		t.Fatalf("preview catalog: %+v, %v", catalog, err)
+	}
+	restricted := &userGroupAccess{group: &resolvedUserGroup{}}
+	if options := svc.videoPreviewOptions(restricted, nil); len(options) != 0 {
+		t.Fatalf("unexpected restricted preview: %+v", options)
+	}
+	filtered, err := svc.ModelCatalog(testGroupAccess(svc), &ModelRequestIntent{Capability: "video"})
+	if err != nil || len(filtered.UnavailableVideoOptions) != 0 {
+		t.Fatalf("intent returned previews: %+v, %v", filtered, err)
+	}
+}
+
 func TestModelCatalogChannelIgnoresLegacyFrontendFlag(t *testing.T) {
 	svc, db, _, _ := creationTestService(t)
 	product := seedAgentLogicalImageModel(t, svc, db)

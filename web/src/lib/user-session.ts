@@ -44,7 +44,7 @@ let catalogInitialConfig: typeof defaultConfig | undefined;
 function resetModelCatalog() {
     catalogRequest = undefined;
     catalogInitialConfig = undefined;
-    useModelCatalogStore.setState({ status: "idle" });
+    useModelCatalogStore.setState({ status: "idle", unavailableVideoOptions: undefined });
 }
 
 export function suspendUserSession() {
@@ -194,7 +194,10 @@ export function refreshSystemChannels(): Promise<void> {
                 useConfigStore.getState().updateConfig("displayGroupOrder", catalog.displayGroupOrder);
             }
             catalogInitialConfig = undefined;
-            useModelCatalogStore.setState({ status: "ready" });
+            useModelCatalogStore.setState({
+                status: "ready",
+                unavailableVideoOptions: catalog.displayMode === "product" && Array.isArray(catalog.unavailableVideoOptions) ? catalog.unavailableVideoOptions : undefined,
+            });
         } catch (error) {
             if (isCurrentSession(generation, userId)) useModelCatalogStore.setState({ status: "error" });
             throw error;

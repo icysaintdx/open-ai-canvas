@@ -50,6 +50,7 @@ type SupplierPlazaModel struct {
 	channelID uint
 	siteURL string
 	fetchedAt string
+	cost supplierCostQuote
 	ChannelName     string  `json:"channelName"`
 	GroupName       string  `json:"groupName"`
 	ModelName       string  `json:"modelName"`
@@ -198,6 +199,7 @@ func fetchOHLaoModelPlaza(ctx context.Context, baseURL, token string) ([]Supplie
 			channelID:       row.ChannelID,
 			siteURL:         row.SiteURL,
 			fetchedAt:       row.FetchedAt,
+			cost:            supplierVideoCost(row, groupRatio),
 			ChannelName:     strings.TrimSpace(row.ChannelName),
 			GroupName:       strings.TrimSpace(row.GroupName),
 			ModelName:       strings.TrimSpace(row.ModelName),

@@ -36,6 +36,24 @@ function fixture() {
     return normalizeConfigSnapshot({ config: { ...defaultConfig, channels: systemChannelModelChannels(channels), model: "b::seedance-2.0", videoModel: "b::seedance-2.0" } }).config;
 }
 
+test("视频预告按一级排序并去重，同名可用项优先，预告不产生模型值", () => {
+    const config = { ...fixture(), displayGroupOrder: ["其他视频模型", "Seedance 2.0"] };
+    const options = selectableModelsByCapability(config, "video");
+    const groups = groupModelsForPicker(config, options, [
+        { name: "Seedance 2.0", optionName: "优惠渠道-993", icon: "" },
+        { name: " Seedance 2.0 ", optionName: "新版本", icon: "" },
+        { name: "Seedance 2.0", optionName: "新版本", icon: "Jimeng" },
+        { name: "其他视频模型", optionName: "可灵", icon: "Kling" },
+    ]);
+    expect(groups.map((group) => group.label)).toEqual(config.displayGroupOrder);
+    expect(groups[0].models).toEqual([]);
+    expect(groups[0].previews).toEqual([{ label: "可灵", icon: "Kling" }]);
+    expect(groups[1].icon).toBe("ByteDance");
+    expect(groups[1].previews).toEqual([{ label: "新版本", icon: "Jimeng" }]);
+    expect(groups[1].models.flatMap((item) => item.models).sort()).toEqual([...options].sort());
+    expect(selectableModelsByCapability(config, "video")).toEqual(options);
+});
+
 test("same model display name groups all channels and preserves their prices", () => {
     const config = fixture();
     const groups = groupModelsForPicker(config, selectableModelsByCapability(config, "video"));

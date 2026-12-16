@@ -39,10 +39,12 @@ type supplierObservation struct {
 type supplierCatalog struct {
 	SupplierSnapshot
 	Observations map[string]supplierObservation `json:"observations,omitempty"`
+	Costs        map[string]supplierCostBinding `json:"costs,omitempty"`
 }
 
 func (s *Service) saveSupplierSync(ctx context.Context, id string, snapshot *SupplierSnapshot) error {
 	const key = "ohlao_catalog"
+	costsChanged := false
 	err := s.repo.WithContext(ctx).Transaction(func(repo *repository.Repository) error {
 		record, err := repo.LockSupplierCatalog(key)
 		if err != nil {
@@ -61,11 +63,14 @@ func (s *Service) saveSupplierSync(ctx context.Context, id string, snapshot *Sup
 		if previous.BaseURL != snapshot.BaseURL {
 			previous.Observations = nil
 		}
-		observations, err := reconcileSupplierLines(repo, snapshot, previous.Observations)
+		if previous.Costs == nil {
+			previous.Costs = make(map[string]supplierCostBinding)
+		}
+		observations, err := reconcileSupplierLines(repo, snapshot, previous, &costsChanged)
 		if err != nil {
 			return err
 		}
-		full, err := json.Marshal(supplierCatalog{*snapshot, observations})
+		full, err := json.Marshal(supplierCatalog{SupplierSnapshot: *snapshot, Observations: observations, Costs: previous.Costs})
 		if err != nil {
 			return err
 		}
@@ -80,7 +85,7 @@ func (s *Service) saveSupplierSync(ctx context.Context, id string, snapshot *Sup
 			&model.SupplierSnapshot{ID: key, Source: key, CapturedAt: snapshot.CapturedAt, PayloadJSON: string(full)},
 		)
 	})
-	if err == nil && len(snapshot.DelistingAlerts) > 0 {
+	if err == nil && (costsChanged || len(snapshot.DelistingAlerts) > 0) {
 		s.invalidateRouteCatalog()
 		for _, alert := range snapshot.DelistingAlerts {
 			slog.Warn("OPS 确认上游模型下架，已停用线路", "alert", alert)
@@ -93,6 +98,7 @@ type supplierGroup struct {
 	externalID uint
 	fetched    time.Time
 	models     map[string]bool
+	costs      map[string]supplierCostQuote
 }
 
 func exactSupplierGroup(snapshot *SupplierSnapshot, website model.ChannelWebsite, group string) *supplierGroup {
@@ -107,7 +113,7 @@ func exactSupplierGroup(snapshot *SupplierSnapshot, website model.ChannelWebsite
 	case website.Name == "newtoken" && address == "https://api.newtoken.club":
 		address = "https://newtoken.club"
 	}
-	result := &supplierGroup{models: map[string]bool{}}
+	result := &supplierGroup{models: map[string]bool{}, costs: map[string]supplierCostQuote{}}
 	for _, site := range snapshot.Channels {
 		siteAddress := strings.TrimSuffix(model.CanonicalWebsiteURL(site.SiteURL), "/")
 		if site.Name != website.Name && siteAddress != address {
@@ -138,6 +144,9 @@ func exactSupplierGroup(snapshot *SupplierSnapshot, website model.ChannelWebsite
 				return nil
 			}
 			result.models[row.ModelName] = true
+			if row.cost.Amount > 0 {
+				result.costs[row.ModelName] = row.cost
+			}
 		}
 	}
 	if len(result.models) == 0 {
@@ -146,7 +155,7 @@ func exactSupplierGroup(snapshot *SupplierSnapshot, website model.ChannelWebsite
 	return result
 }
 
-func reconcileSupplierLines(repo *repository.Repository, snapshot *SupplierSnapshot, previous map[string]supplierObservation) (map[string]supplierObservation, error) {
+func reconcileSupplierLines(repo *repository.Repository, snapshot *SupplierSnapshot, previous supplierCatalog, costsChanged *bool) (map[string]supplierObservation, error) {
 	trusted := strings.TrimRight(strings.TrimSpace(os.Getenv("OHLAO_BASE_URL")), "/")
 	if trusted == "" || trusted != snapshot.BaseURL || len(snapshot.ModelPlaza) == 0 || snapshot.ModelPlazaCount != len(snapshot.ModelPlaza) {
 		return nil, nil
@@ -173,7 +182,7 @@ func reconcileSupplierLines(repo *repository.Repository, snapshot *SupplierSnaps
 		if group == nil {
 			continue
 		}
-		items, err := repo.ChannelModels(channel.ID, false)
+		items, err := repo.ChannelModels(channel.ID, len(group.costs) > 0)
 		if err != nil {
 			return nil, err
 		}
@@ -186,9 +195,19 @@ func reconcileSupplierLines(repo *repository.Repository, snapshot *SupplierSnaps
 				ChannelID: channel.ID, Group: channel.Name, Model: item.ProviderModelKey,
 				WebsiteVersion: website.UpdatedAt.UnixNano(), ChannelVersion: channel.UpdatedAt.UnixNano(), ModelVersion: item.UpdatedAt.UnixNano(),
 			}
-			old := previous[item.ID]
+			old := previous.Observations[item.ID]
 			missing := !group.models[line.Model]
 			if old.Line == line && group.fetched.Before(old.FetchedAt) {
+				continue
+			}
+			if quote, ok := group.costs[line.Model]; ok {
+				changed, err := syncSupplierCost(repo, previous.Costs, snapshot.BaseURL, line, item, group.fetched, quote)
+				if err != nil {
+					return nil, err
+				}
+				*costsChanged = *costsChanged || changed
+			}
+			if !item.Enabled {
 				continue
 			}
 			if missing && (old.Line != line || snapshot.CapturedAt.Sub(old.FetchedAt) > supplierFreshness) {
@@ -201,7 +220,10 @@ func reconcileSupplierLines(repo *repository.Repository, snapshot *SupplierSnaps
 				next[item.ID] = supplierObservation{line, group.fetched, missing}
 				continue
 			}
-			if err := disableSupplierLine(repo, line, item.ID); err != nil {
+			if err := lockSupplierLine(repo, line, item.ID, true); err != nil {
+				return nil, err
+			}
+			if err := repo.SetChannelModelEnabled(line.ChannelID, item.ID, false); err != nil {
 				return nil, err
 			}
 			snapshot.DelistingAlerts = append(snapshot.DelistingAlerts, SupplierDelistingAlert{item.ID, line.Site, line.Group, line.Model, old.FetchedAt, group.fetched})
@@ -222,7 +244,7 @@ func singleSupplierKey(item model.ChannelModel) bool {
 	return true
 }
 
-func disableSupplierLine(repo *repository.Repository, line supplierLine, id string) error {
+func lockSupplierLine(repo *repository.Repository, line supplierLine, id string, enabled bool) error {
 	site, err := repo.LockChannelWebsite(line.WebsiteID)
 	if err != nil {
 		return err
@@ -238,8 +260,8 @@ func disableSupplierLine(repo *repository.Repository, line supplierLine, id stri
 	if err != nil {
 		return err
 	}
-	if site.UpdatedAt.UnixNano() != line.WebsiteVersion || channel.UpdatedAt.UnixNano() != line.ChannelVersion || item.UpdatedAt.UnixNano() != line.ModelVersion || !channel.Enabled || !item.Enabled || !singleSupplierKey(*item) || item.ProviderModelKey != line.Model {
+	if site.UpdatedAt.UnixNano() != line.WebsiteVersion || channel.UpdatedAt.UnixNano() != line.ChannelVersion || item.UpdatedAt.UnixNano() != line.ModelVersion || !channel.Enabled || item.Enabled != enabled || !singleSupplierKey(*item) || item.ProviderModelKey != line.Model {
 		return repository.ErrTaskStateConflict
 	}
-	return repo.SetChannelModelEnabled(line.ChannelID, id, false)
+	return nil
 }

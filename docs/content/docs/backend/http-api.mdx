@@ -703,6 +703,8 @@ CANVAS_BACKEND_DATA_DIR=/明确的数据目录 ./migrate-schema repair-canvas-re
 
 ### 用户模型目录
 
+商品模式的完整目录另有可选 `unavailableVideoOptions`，仅含 `name`、`optionName`、`icon`。管理员给停用视频商品设置 `preview-video-` 前缀的 code 可公开预告；普通草稿和归档项不公开。预告按系统渠道权限过滤，无线路时仅对全渠道分组或管理员可见。启用后按正常商品处理。预告不可报价、不可用于生成，不出现在按意图筛选的目录中。
+
 `GET /model-catalog` 返回 `source=system`。`displayMode=channel` 时只展示当前分组允许的系统渠道模型 `channels[].models[]`，`models` 为空数组。`displayMode=product` 时 `models` 提供逻辑模型；前端以 `name` 作为一级分组名、以可选 `optionName` 作为二级选项名（为空时沿用自动标签），按商品 ID 识别，保留未被接管的渠道模型。展示模式配置缺失或无效时回落到渠道模式。管理员创建或更新逻辑模型时可提交 `optionName`；省略或传空串表示清除自定义二级名称。
 
 渠道模型的 `modelKey` 是调用标识，`displayName` 是一级分组展示名（未设置时归入 `未分类`），`icon` 是模型图标键，`channelLabel` 是二级渠道展示名。后台渠道模型创建与更新请求使用相同的 `channelLabel` 字段；服务端去除首尾空白后限制为 80 字，空值或与上游模型 ID 相同的值表示不固化该名称，读取时回退到上游模型 ID（默认与上游 ID 保持一致，上游改名时自动跟随）。

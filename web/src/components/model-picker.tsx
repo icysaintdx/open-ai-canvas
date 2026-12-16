@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
-import { Check, ChevronDown, ChevronLeft, Coins } from "lucide-react";
+import { Check, ChevronDown, ChevronLeft, Coins, Film } from "lucide-react";
 import { Popover } from "antd";
 import { usePopoverAnchorAlign } from "@/hooks/use-popover-anchor-align";
 
@@ -82,7 +82,8 @@ export function ModelPicker({
     const [open, setOpen] = useState(false);
     const popoverRef = usePopoverAnchorAlign(open);
     const [availableHeight, setAvailableHeight] = useState(0);
-    const [activeGroupKey, setActiveGroupKey] = useState<string | null>(null);
+    const [requestedGroupKey, setActiveGroupKey] = useState<string | null>(null);
+    const videoPreviews = useModelCatalogStore((state) => (catalogSource === "session" && capability === "video" && !modelFilter ? state.unavailableVideoOptions : undefined));
     const menuRef = useRef<HTMLDivElement>(null);
     const triggerRef = useRef<HTMLButtonElement>(null);
     // 画布编辑器里的弹窗要和节点面板同色；其余入口跟随工作台浮层表面。
@@ -101,9 +102,10 @@ export function ModelPicker({
     };
     const getOptionGroups = useMemo(() => {
         let groups: ModelPickerGroup[] | undefined;
-        return () => (groups ??= groupModelsForPicker(config, options));
-    }, [config, options]);
+        return () => (groups ??= groupModelsForPicker(config, options, videoPreviews));
+    }, [config, options, videoPreviews]);
     const optionGroups = open ? getOptionGroups() : [];
+    const activeGroupKey = optionGroups.some((group) => group.key === requestedGroupKey && group.models.length) ? requestedGroupKey : null;
     const storedCurrent = value?.trim() || "";
     // 参数档位会在选中模型后由调用方归一到其能力配置，不能因为旧模型留下的参数而禁止切换。
     const selectionRequirements = requirements ? { ...requirements, videoSeconds: undefined, imageSize: undefined, options: undefined } : undefined;
@@ -173,7 +175,7 @@ export function ModelPicker({
     }, [open]);
 
     const setPickerOpen = (nextOpen: boolean) => {
-        if (nextOpen && !options.length && !catalogPending) onMissingConfig?.();
+        if (nextOpen && !getOptionGroups().length && !catalogPending) onMissingConfig?.();
         if (nextOpen) window.dispatchEvent(new CustomEvent("model-picker-open", { detail: pickerId }));
         if (nextOpen) {
             const optionGroups = getOptionGroups();
@@ -218,6 +220,55 @@ export function ModelPicker({
         const nextIndex = event.key === "Home" ? 0 : event.key === "End" ? buttons.length - 1 : event.key === "ArrowUp" ? Math.max(0, activeIndex - 1) : Math.min(buttons.length - 1, activeIndex + 1);
         focusPickerOption(buttons[nextIndex]);
     };
+    const renderPreviews = (group: ModelPickerGroup) =>
+        group.previews?.map((preview) => (
+            <button key={preview.label} type="button" role="option" aria-selected={false} aria-disabled disabled className="canvas-model-picker-option is-preview">
+                <span className="canvas-model-picker-option-logo grid size-6 shrink-0 place-items-center">
+                    <ModelLogo icon={preview.icon} fallback={Film} size={18} />
+                </span>
+                <span className="min-w-0 flex-1 truncate">{preview.label}</span>
+                <small className="shrink-0">暂无可用线路</small>
+            </button>
+        ));
+    const renderBrand = (group: ModelPickerGroup) => {
+        const disabled = !group.models.length;
+        const firstLevel = activeGroupKey === null;
+        const active = firstLevel ? group.models.some((item) => item.models.includes(current)) : activeGroupKey === group.key;
+        const genericVideo = capability === "video" && group.kind === "product" && group.label === "其他视频模型";
+        return (
+            <Fragment key={group.key}>
+                <button
+                    type="button"
+                    data-model-picker-item={firstLevel ? true : undefined}
+                    className={cn("canvas-model-picker-brand", active && "is-active")}
+                    aria-pressed={active}
+                    disabled={disabled}
+                    aria-disabled={disabled}
+                    onClick={() => {
+                        setActiveGroupKey(group.key);
+                        if (firstLevel) focusMenuOption();
+                    }}
+                >
+                    <span className="canvas-model-picker-brand-icon">{genericVideo ? <Film size={22} aria-hidden /> : <ModelLogo icon={group.icon} size={22} fallback={capability === "video" ? Film : undefined} />}</span>
+                    <span className="canvas-model-picker-brand-copy">
+                        <span className="flex items-center gap-2 min-w-0">
+                            <strong className="truncate">{group.label}</strong>
+                            {group.scope === "我的模型" ? <span className="shrink-0 rounded px-2 py-0.5 text-[var(--fs-label)] font-medium leading-none bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/25">个人渠道</span> : null}
+                        </span>
+                        <small className="canvas-model-picker-brand-meta">
+                            <span className="canvas-model-picker-brand-subtext">
+                                {disabled ? "暂无可用线路" : groupCountLabel(config, group)}
+                                {group.scope ? ` · ${group.scope}` : ""}
+                            </span>
+                            {!disabled && <ModelRecentHealthTrack availability={groupAvailability(config, group)} />}
+                        </small>
+                    </span>
+                    {!disabled && <ChevronDown className="canvas-model-picker-brand-arrow" aria-hidden="true" />}
+                </button>
+                {disabled && group.previews?.length ? <div className="grid min-w-0 pl-4">{renderPreviews(group)}</div> : null}
+            </Fragment>
+        );
+    };
     const renderMenu = () => (
         <div
             ref={menuRef}
@@ -243,71 +294,12 @@ export function ModelPicker({
             {optionGroups.length ? (
                 activeGroupKey === null ? (
                     <div className="canvas-model-picker-brands" aria-label="选择产品模型">
-                        {optionGroups.map((group) => {
-                            const groupCurrent = group.models.find((item) => item.models.includes(current));
-                            return (
-                                <button
-                                    key={group.key}
-                                    type="button"
-                                    data-model-picker-item
-                                    className={cn("canvas-model-picker-brand", groupCurrent && "is-active")}
-                                    aria-pressed={Boolean(groupCurrent)}
-                                    onClick={() => {
-                                        setActiveGroupKey(group.key);
-                                        focusMenuOption();
-                                    }}
-                                >
-                                    <span className="canvas-model-picker-brand-icon">
-                                        <ModelLogo icon={group.icon} size={22} />
-                                    </span>
-                                    <span className="canvas-model-picker-brand-copy">
-                                        <span className="flex items-center gap-2 min-w-0">
-                                            <strong className="truncate">{group.label}</strong>
-                                            {group.scope === "我的模型" ? (
-                                                <span className="shrink-0 rounded px-2 py-0.5 text-[var(--fs-label)] font-medium leading-none bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/25">个人渠道</span>
-                                            ) : null}
-                                        </span>
-                                        <small className="canvas-model-picker-brand-meta">
-                                            <span className="canvas-model-picker-brand-subtext">
-                                                {groupCountLabel(config, group)}
-                                                {group.scope ? ` · ${group.scope}` : ""}
-                                            </span>
-                                            <ModelRecentHealthTrack availability={groupAvailability(config, group)} />
-                                        </small>
-                                    </span>
-                                    <ChevronDown className="canvas-model-picker-brand-arrow" aria-hidden="true" />
-                                </button>
-                            );
-                        })}
+                        {optionGroups.map(renderBrand)}
                     </div>
                 ) : (
                     <div className="canvas-model-picker-two-pane">
                         <div className="canvas-model-picker-brand-rail" aria-label="产品模型">
-                            {optionGroups.map((group) => {
-                                return (
-                                    <button key={group.key} type="button" className={cn("canvas-model-picker-brand", activeGroupKey === group.key && "is-active")} aria-pressed={activeGroupKey === group.key} onClick={() => setActiveGroupKey(group.key)}>
-                                        <span className="canvas-model-picker-brand-icon">
-                                            <ModelLogo icon={group.icon} size={22} />
-                                        </span>
-                                        <span className="canvas-model-picker-brand-copy">
-                                            <span className="flex items-center gap-2 min-w-0">
-                                                <strong className="truncate">{group.label}</strong>
-                                                {group.scope === "我的模型" ? (
-                                                    <span className="shrink-0 rounded px-2 py-0.5 text-[var(--fs-label)] font-medium leading-none bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/25">个人渠道</span>
-                                                ) : null}
-                                            </span>
-                                            <small className="canvas-model-picker-brand-meta">
-                                                <span className="canvas-model-picker-brand-subtext">
-                                                    {groupCountLabel(config, group)}
-                                                    {group.scope ? ` · ${group.scope}` : ""}
-                                                </span>
-                                                <ModelRecentHealthTrack availability={groupAvailability(config, group)} />
-                                            </small>
-                                        </span>
-                                        <ChevronDown className="canvas-model-picker-brand-arrow" aria-hidden="true" />
-                                    </button>
-                                );
-                            })}
+                            {optionGroups.map(renderBrand)}
                         </div>
                         {optionGroups
                             .filter((group) => group.key === activeGroupKey)
@@ -410,6 +402,7 @@ export function ModelPicker({
                                                 </Fragment>
                                             );
                                         })}
+                                        {renderPreviews(group)}
                                     </div>
                                 </section>
                             ))}
@@ -560,9 +553,7 @@ export function ModelLabel({
     const capabilitySummary = disabledReason || logicalCost?.description?.trim() || (isDirectSystemModel(config, model) ? "" : logicalSpec ? logicalCapabilitySummary(logicalSpec) : videoProfile ? videoSummary : meta.description);
     return (
         <span className="flex w-full min-w-0 items-center gap-2 overflow-hidden py-0">
-            <span className="canvas-model-picker-option-logo grid size-6 shrink-0 place-items-center">
-                <ModelIcon config={config} model={model} />
-            </span>
+            <span className="canvas-model-picker-option-logo grid size-6 shrink-0 place-items-center">{capability === "video" ? <ModelLogo icon={modelIcon(config, model)} fallback={Film} size={18} /> : <ModelIcon config={config} model={model} />}</span>
             <span className="min-w-0 flex-1 overflow-hidden">
                 <span className="canvas-model-picker-option-heading">
                     <span className="canvas-model-picker-option-title flex min-w-0 items-center gap-2 overflow-hidden">

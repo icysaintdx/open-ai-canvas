@@ -667,6 +667,11 @@ html:not(.dark) .creation-home .creation-chat-composer .creation-model-picker.ca
     cursor: pointer;
     transition: background-color 150ms ease;
 }
+.canvas-model-picker-menu :is(.canvas-model-picker-brand, .canvas-model-picker-option.is-preview):disabled {
+    cursor: not-allowed;
+    opacity: 0.5;
+    filter: grayscale(1);
+}
 .canvas-model-picker-menu .canvas-model-picker-brand[aria-pressed="true"] {
     background: color-mix(in srgb, currentColor 6%, transparent);
 }

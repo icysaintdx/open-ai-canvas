@@ -1,5 +1,6 @@
 import { groupModelsByDisplayName, isPlatformPickerModel, type DisplayModelGroup } from "@/lib/model-selection";
 import { compareDisplayMembers, displayGroupComparator } from "./model-display-order";
+import type { UnavailableVideoOption } from "@/services/api/logical-models";
 import { modelIcon, modelOptionName, PUBLIC_MODEL_CATALOG_ID, resolveModelChannel, type AiConfig } from "@/stores/use-config-store";
 
 export type ModelPickerGroup = {
@@ -9,6 +10,7 @@ export type ModelPickerGroup = {
     scope: string;
     kind: "product" | "channel";
     models: DisplayModelGroup[];
+    previews?: { label: string; icon: string }[];
 };
 
 export { isDirectSystemModel } from "@/lib/model-selection";
@@ -27,7 +29,7 @@ function modelSortOrder(config: AiConfig, value: string | undefined) {
 }
 
 // 一级按已设置的模型展示名跨渠道聚合，空值归入未分类；二级保留独立调用与售价。
-export function groupModelsForPicker(config: AiConfig, options: string[]): ModelPickerGroup[] {
+export function groupModelsForPicker(config: AiConfig, options: string[], previews: UnavailableVideoOption[] = []): ModelPickerGroup[] {
     const groups = new Map<string, ModelPickerGroup>();
     for (const channel of config.channels) {
         const models = options.filter((value) => resolveModelChannel(config, value).id === channel.id);
@@ -43,6 +45,7 @@ export function groupModelsForPicker(config: AiConfig, options: string[]): Model
                 group = { key, label, icon: modelIcon(config, value), scope: "平台服务", kind: "product", models: [] };
                 groups.set(key, group);
             }
+            group.icon ||= modelIcon(config, value);
             group.models.push({ key: value, label: modelChannelLabel(config, value), models: [value] });
         }
         const otherModels = models.filter((value) => !isPlatformPickerModel(config, value));
@@ -57,6 +60,24 @@ export function groupModelsForPicker(config: AiConfig, options: string[]): Model
                 models: groupModelsByDisplayName(config, otherModels),
             });
         }
+    }
+    for (const preview of previews) {
+        if (typeof preview?.name !== "string" || !preview.name.trim()) continue;
+        const label = preview.name.trim();
+        const option = typeof preview.optionName === "string" ? preview.optionName.trim() : "";
+        const icon = typeof preview.icon === "string" ? preview.icon.trim() : "";
+        const key = JSON.stringify(["product", label]);
+        let group = groups.get(key);
+        if (!group) {
+            group = { key, label, icon, scope: "平台服务", kind: "product", models: [] };
+            groups.set(key, group);
+        }
+        group.icon ||= icon;
+        if (!option || group.models.some((item) => item.label === option)) continue;
+        const items = (group.previews ??= []);
+        const existing = items.find((item) => item.label === option);
+        if (existing) existing.icon ||= icon;
+        else items.push({ label: option, icon });
     }
     const result = Array.from(groups.values());
     const idFor = (value: string) => resolveModelChannel(config, value).modelCosts?.find((item) => item.model === modelOptionName(value))?.channelModelId ?? value;

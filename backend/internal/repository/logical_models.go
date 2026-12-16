@@ -21,6 +21,23 @@ type LogicalModelGraph struct {
 var ErrLogicalModelInUse = errors.New("该模型正在被使用，无法删除或停用")
 var ErrLogicalModelUnavailable = errors.New("所选模型已停用或不可用，请重新选择")
 
+type VideoPreview struct {
+	Name, OptionName, Icon, ChannelID string
+}
+
+func (r *Repository) VideoPreviews() ([]VideoPreview, error) {
+	var rows []VideoPreview
+	err := r.db.Table("logical_models AS product").
+		Select("product.name, product.option_name, product.icon, channel.id AS channel_id").
+		Joins("LEFT JOIN logical_model_routes route ON route.logical_model_revision_id = product.active_revision_id").
+		Joins("LEFT JOIN channel_models sku ON sku.id = route.channel_model_id AND sku.deleted_at IS NULL").
+		Joins("LEFT JOIN model_channels channel ON channel.id = sku.channel_id AND channel.deleted_at IS NULL AND channel.scope = ? AND channel.enabled = ?", model.ChannelScopeSystem, true).
+		Where("product.archived_at IS NULL AND product.enabled = ? AND product.capability = ? AND product.code LIKE ?", false, "video", "preview-video-%").
+		Where("route.id IS NULL OR channel.id IS NOT NULL").
+		Order("product.sort_order, product.id").Scan(&rows).Error
+	return rows, err
+}
+
 func (r *Repository) LogicalModels(includeDisabled bool) ([]model.LogicalModel, error) {
 	var items []model.LogicalModel
 	query := r.db.Where("archived_at IS NULL").Order("sort_order asc, created_at asc")

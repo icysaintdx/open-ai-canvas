@@ -9,7 +9,7 @@ import { useTranslation } from "react-i18next";
 import { SegmentedControl } from "@/components/ui/base/segmented-control";
 
 import { ModelPicker } from "@/components/model-picker";
-import { modelOptionName, resolveModelChannel, useEffectiveConfig } from "@/stores/use-config-store";
+import { modelOptionName, resolveModelChannel, selectableModelsByCapability, useEffectiveConfig } from "@/stores/use-config-store";
 import { canonicalGenerationMetadata, nodeGenerationPrompt } from "@/lib/canvas/generation-contract";
 import { PROMPT_EDITOR_VIEWPORT_MARGIN } from "@/lib/canvas/canvas-prompt-editor-size";
 import { useCanvasPromptPreferencesStore } from "@/stores/canvas/use-canvas-prompt-preferences-store";
@@ -305,9 +305,12 @@ export function CanvasNodePromptPanel({
         if (!rect?.width || !rect.height) return { width: PROMPT_EDITOR_MODAL_DEFAULT_WIDTH, height: PROMPT_EDITOR_MODAL_DEFAULT_HEIGHT };
         return { width: Math.round(rect.width), height: Math.round(rect.height) };
     };
-    const settingsError = mediaSettingIssues(config, mode)
-        .map((item) => item.message)
-        .join("；");
+    const missingVideoModel = mode === "video" && config.taskWorkflowProvider !== "runninghub" && !selectableModelsByCapability(config, mode).includes(config.model);
+    const settingsError = missingVideoModel
+        ? "请选择可用的视频模型"
+        : mediaSettingIssues(config, mode)
+              .map((item) => item.message)
+              .join("；");
     const frameIssue =
         videoMode === "frames"
             ? canvasVideoFrameIssue(
