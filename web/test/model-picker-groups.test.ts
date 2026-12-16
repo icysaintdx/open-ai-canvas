@@ -54,6 +54,17 @@ test("视频预告按一级排序并去重，同名可用项优先，预告不�
     expect(selectableModelsByCapability(config, "video")).toEqual(options);
 });
 
+test("商品模式下直连型号按系列展示，不改请求键和渠道模式", () => {
+    const names = ["Claude Fable 5.2", "Claude Opus 5.5", "GPT 6.2 Sol", "Gemini 4 Carbon", "Gemini Nano Banana 3", "GPT Image 2.6", "Midjourney"];
+    const models = names.map((name, index) => ({ ...model("ISaint", 300000, `key${index}`, name), capability: index < 4 ? "text" : "image" }));
+    const catalog = { source: "system" as const, channels: [{ id: "direct", name: "", displayName: "", models }] };
+    const channels = modelCatalogChannels({ ...catalog, displayMode: "product" });
+    expect(channels[0].modelCosts?.map((item) => item.displayName)).toEqual(["Claude", "Claude", "GPT", "Gemini", "Gemini Nano Banana", "GPT Image", "MJ"]);
+    expect(channels[0].modelCosts?.map((item) => item.channelLabel)).toEqual([...names.slice(0, 4), "Nano Banana 3", ...names.slice(5)]);
+    expect(channels[0].models).toEqual(models.map((item) => item.modelKey));
+    expect(modelCatalogChannels({ ...catalog, displayMode: "channel" })[0].modelCosts?.map((item) => item.displayName)).toEqual(names);
+});
+
 test("same model display name groups all channels and preserves their prices", () => {
     const config = fixture();
     const groups = groupModelsForPicker(config, selectableModelsByCapability(config, "video"));

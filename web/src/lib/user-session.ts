@@ -209,6 +209,21 @@ export function refreshSystemChannels(): Promise<void> {
     return promise;
 }
 
+function groupCatalogFamilies(channels: PublicChannelCatalog[]): PublicChannelCatalog[] {
+    const families = { text: ["Claude", "Gemini", "GPT"], image: ["Gemini Nano Banana", "GPT Image", "Midjourney"] };
+    return channels.map((channel) => ({
+        ...channel,
+        models: channel.models.map((model) => {
+            if (model.capability !== "image" && model.capability !== "text") return model;
+            const title = model.displayName.trim();
+            const family = families[model.capability].find((name) => title.toLowerCase().startsWith(name.toLowerCase() + " ") || (title === "Midjourney" && name === title));
+            if (!family) return model;
+            const variant = family === "Gemini Nano Banana" ? title.slice("Gemini ".length) : title;
+            return { ...model, displayName: family === "Midjourney" ? "MJ" : family, channelLabel: variant };
+        }),
+    }));
+}
+
 // 目录仅接受系统渠道模型，避免畸形响应被当成空目录写入配置。
 export function modelCatalogChannels(catalog: ModelCatalogResponse): ModelChannel[] {
     if (catalog.source === "system") {
@@ -216,7 +231,7 @@ export function modelCatalogChannels(catalog: ModelCatalogResponse): ModelChanne
         // 只有后台把展示形态切成 product 时才注入商品渠道；channel 模式完全走历史路径。
         const products = catalog.displayMode === "product" && Array.isArray(catalog.models) ? catalog.models : [];
         const managed = logicalModelChannel(products);
-        const channels = systemChannelModelChannels(catalog.channels, new Set(managed?.models));
+        const channels = systemChannelModelChannels(catalog.displayMode === "product" ? groupCatalogFamilies(catalog.channels) : catalog.channels, new Set(managed?.models));
         return managed ? [managed, ...channels] : channels;
     }
     throw new Error("模型目录响应来源无效");

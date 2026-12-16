@@ -87,12 +87,16 @@ export function groupModelsForPicker(config: AiConfig, options: string[], previe
     }
     const order = config.displayGroupOrder ?? [];
     {
-        const compareGroups = displayGroupComparator(order);
+        const compareGroups = displayGroupComparator(previews.length ? [...order, ...["Seedance 2.5", "Seedance 2.5 Flash", "Seedance 2.0", "Seedance 2.0 Fast", "Seedance 2.0 Mini"].filter((name) => !order.includes(name))] : order);
         const index = new Map(order.map((name, position) => [name, position]));
         result.sort((left, right) => {
             const leftIndex = index.get(left.label);
             const rightIndex = index.get(right.label);
             if (leftIndex === undefined && rightIndex === undefined) {
+                if (left.kind === "product" && right.kind === "product") {
+                    const last = Number(left.label === "其他视频模型") - Number(right.label === "其他视频模型");
+                    if (last) return last;
+                }
                 if (left.kind === right.kind) return left.kind === "product" ? compareGroups(left.label, right.label) : 0;
                 return left.kind === "product" ? -1 : 1;
             }

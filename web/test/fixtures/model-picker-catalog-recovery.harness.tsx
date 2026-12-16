@@ -114,14 +114,16 @@ const previews = [{ name: "其他视频模型", optionName: "可灵预告", icon
 test("全灰视频目录可展开，两级都有图标且不能触发选中或配置跳转", async () => {
     useModelCatalogStore.setState({ unavailableVideoOptions: previews });
     const { changes } = await mount("", { capability: "video", config: defaultConfig });
-    for (const label of ["其他视频模型", "可灵预告"]) {
-        const item = button(label);
-        expect(item.disabled).toBe(true);
-        expect(item.type).toBe("button");
-        expect(item.textContent).toContain("暂无可用线路");
-        expect(item.querySelector("svg")).not.toBeNull();
-        await click(label);
-    }
+    expect(button("其他视频模型").disabled).toBe(false);
+    expect(button("可灵预告")).toBeUndefined();
+    await click("其他视频模型");
+    expect(menu().querySelector(".canvas-model-picker-brand-rail .is-preview")).toBeNull();
+    const item = button("可灵预告");
+    expect(item.closest(".canvas-model-picker-model-pane")).not.toBeNull();
+    expect(item.disabled).toBe(true);
+    expect(item.textContent).toContain("暂无可用线路");
+    expect(item.querySelector("svg")).not.toBeNull();
+    await click("可灵预告");
     expect(menu().querySelector('[aria-selected="true"]')).toBeNull();
     expect(missingConfigurations).toBe(0);
     expect(changes).toEqual([]);
