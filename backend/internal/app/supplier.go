@@ -35,7 +35,8 @@ type SupplierSnapshot struct {
 	BaseURL      string                    `json:"baseUrl"`
 	Channels     []SupplierChannelSnapshot `json:"channels"`
 	ChannelCount int                       `json:"channelCount"`
-	// ModelPlaza 是 OHLao 模型广场的全量明细（渠道 × 分组 × 模型），只在内存快照里保留，不落数据库。
+	PreviousModelPlaza []SupplierPlazaModel `json:"previousModelPlaza,omitempty"`
+	PreviousModelPlazaSyncedAt *time.Time `json:"previousModelPlazaSyncedAt,omitempty"`
 	ModelPlaza             []SupplierPlazaModel `json:"modelPlaza,omitempty"`
 	ModelPlazaCount        int                  `json:"modelPlazaCount"`
 	ModelPlazaGroupCount   int                  `json:"modelPlazaGroupCount"`
@@ -161,6 +162,8 @@ type ohlaoPlazaRow struct {
 	PerRequestPrice float64 `json:"PerRequestPrice"`
 	ModelPrice      float64 `json:"ModelPrice"`
 	PricingJSON     string  `json:"PricingJSON"`
+	RawJSON string `json:"RawJSON"`
+	OfficialJSON string `json:"OfficialJSON"`
 }
 
 func fetchOHLaoModelPlaza(ctx context.Context, baseURL, token string) ([]SupplierPlazaModel, error) {
@@ -174,10 +177,13 @@ func fetchOHLaoModelPlaza(ctx context.Context, baseURL, token string) ([]Supplie
 	if err := getOHLaoJSON(ctx, baseURL, "/api/ohlao/upstream-models?limit=2000", token, &payload); err != nil {
 		return nil, err
 	}
+	if payload.Data.Total != len(payload.Data.Items) || payload.Data.Total == 0 {
+		return nil, errors.New("OPS 模型目录不完整")
+	}
 	out := make([]SupplierPlazaModel, 0, len(payload.Data.Items))
 	for _, row := range payload.Data.Items {
 		if strings.TrimSpace(row.ModelName) == "" {
-			continue
+			return nil, errors.New("OPS 模型标识缺失")
 		}
 		groupRatio := ohlaoPricingGroupRatio(row.PricingJSON)
 		item := SupplierPlazaModel{
@@ -199,6 +205,7 @@ func fetchOHLaoModelPlaza(ctx context.Context, baseURL, token string) ([]Supplie
 			item.Description = item.Description[:160]
 		}
 		item.DirectPrice = supplierPlazaDirectPrice(row, groupRatio)
+		applyISaintPricing(&item, row)
 		out = append(out, item)
 	}
 	return out, nil
@@ -398,9 +405,17 @@ func (s *Service) SyncOHLaoSupplierWithCredentials(ctx context.Context, baseURL,
 		snapshot.Channels = append(snapshot.Channels, item)
 	}
 
-	// 数据库只落渠道 / 余额快照，模型广场明细体积大且可随时重拉，只放内存。
+	previous, err := s.LatestSupplierSnapshot(ctx)
+	if err != nil {
+		return nil, err
+	}
+	carrySupplierBaseline(snapshot, previous)
+	catalogPayload, err := json.Marshal(snapshot)
+	if err != nil {
+		return nil, err
+	}
 	compact := *snapshot
-	compact.ModelPlaza = nil
+	compact.ModelPlaza, compact.PreviousModelPlaza = nil, nil
 	payload, err := json.Marshal(compact)
 	if err != nil {
 		return nil, err
@@ -416,7 +431,8 @@ func (s *Service) SyncOHLaoSupplierWithCredentials(ctx context.Context, baseURL,
 		ChannelCount: snapshot.ChannelCount,
 		PayloadJSON:  string(payload),
 	}
-	if err := s.repo.CreateSupplierSnapshot(record); err != nil {
+	catalog := &model.SupplierSnapshot{ID: "ohlao_catalog", Source: "ohlao_catalog", CapturedAt: snapshot.CapturedAt, PayloadJSON: string(catalogPayload)}
+	if err := s.repo.SaveSupplierCatalog(record, catalog); err != nil {
 		return nil, err
 	}
 	s.supplierSnapshotMu.Lock()
@@ -443,7 +459,10 @@ func (s *Service) LatestSupplierSnapshot(ctx context.Context) (*SupplierSnapshot
 		return cached, nil
 	}
 
-	record, err := s.repo.WithContext(ctx).LatestSupplierSnapshot(SupplierSourceOHLao)
+	record, err := s.repo.WithContext(ctx).LatestSupplierSnapshot("ohlao_catalog")
+	if err == nil && record == nil {
+		record, err = s.repo.WithContext(ctx).LatestSupplierSnapshot(SupplierSourceOHLao)
+	}
 	if err != nil {
 		return nil, err
 	}

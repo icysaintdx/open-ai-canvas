@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"yingce/backend/internal/model"
 )
@@ -11,6 +12,19 @@ import (
 // CreateSupplierSnapshot 持久化一次上游供给快照。
 func (r *Repository) CreateSupplierSnapshot(snapshot *model.SupplierSnapshot) error {
 	return r.db.Create(snapshot).Error
+}
+
+func (r *Repository) SaveSupplierCatalog(snapshot, catalog *model.SupplierSnapshot) error {
+	return r.db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Create(snapshot).Error; err != nil {
+			return err
+		}
+		return tx.Clauses(clause.OnConflict{
+			Columns: []clause.Column{{Name: "id"}},
+			DoUpdates: clause.AssignmentColumns([]string{"captured_at", "payload_json"}),
+			Where: clause.Where{Exprs: []clause.Expression{clause.Expr{SQL: "supplier_snapshots.captured_at < excluded.captured_at"}}},
+		}).Create(catalog).Error
+	})
 }
 
 // LatestSupplierSnapshot 读取最新一次供给侧快照；没有记录时返回 gorm.ErrRecordNotFound。

@@ -26,6 +26,7 @@ import { Select } from "@/components/ui/base/select";
 import { listAdminChannelWebsites, deleteAdminChannelWebsite, type ChannelWebsite } from "@/services/api/channel-websites";
 import { ChannelWebsiteDialog } from "./channel-website-dialog";
 import { useChannelKeySort } from "./use-channel-key-sort";
+import { SupplierChanges } from "./supplier-changes";
 
 type ChannelFormValues = {
     apiFormat?: ModelChannel["apiFormat"];
@@ -586,6 +587,7 @@ export default function ChannelsPage() {
                                 </div>
                             </div>
                         )}
+                        {selectedWebsite && websiteChannels.length > 0 && !loading && !loadError && <SupplierChanges website={selectedWebsite} groups={websiteChannels} />}
                         {selectedWebsite && websiteChannels.length > 0 && (
                             <div className="admin-channel-model-filters" aria-label="网站模型筛选">
                                 <Input
