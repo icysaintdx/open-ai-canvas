@@ -3,9 +3,44 @@ package app
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"yingce/backend/internal/model"
+	"yingce/backend/internal/repository"
 )
+
+func TestAdminLogicalModelChannelAvailability(t *testing.T) {
+	service := &Service{supplierSnapshot: &SupplierSnapshot{}, supplierSnapshotAt: time.Now()}
+	item := model.LogicalModel{Enabled: true, Capability: "audio", PricePolicy: "channel"}
+	graph := &repository.LogicalModelGraph{
+		Revision: &model.LogicalModelRevision{CapabilitySpecJSON: `{"version":1,"capability":"audio"}`, DefaultOptionsJSON: `{}`},
+	}
+	for _, id := range []string{"primary", "backup"} {
+		graph.Routes = append(graph.Routes, model.LogicalModelRoute{ChannelModelID: id, Enabled: true, Weight: 100})
+		graph.ChannelModels = append(graph.ChannelModels, model.ChannelModel{ID: id, ChannelID: id, Enabled: true, Capability: "audio", PriceConfigured: true})
+	}
+	for _, active := range []string{"", "backup", "primary"} {
+		channels := map[string]model.ModelChannel{
+			"primary": {ID: "primary", Enabled: active == "primary"},
+			"backup":  {ID: "backup", Enabled: active == "backup"},
+		}
+		admin, err := service.buildAdminLogicalModel(item, graph, channels)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if admin.ConfigurationError != "" || len(structuralAdminRouteSpecs(admin.Routes)) != 2 {
+			t.Fatalf("active=%q: channel switch changed structural coverage: %s", active, admin.ConfigurationError)
+		}
+		if admin.Available != (active != "") || (active == "" && !strings.Contains(admin.AvailabilityError, "停用")) {
+			t.Errorf("active=%q: available=%v error=%q", active, admin.Available, admin.AvailabilityError)
+		}
+		for _, route := range admin.Routes {
+			if route.Available != (route.ChannelID == active) {
+				t.Errorf("active=%q: route %s available=%v", active, route.ChannelID, route.Available)
+			}
+		}
+	}
+}
 
 func TestCapabilitySpecWithRoutePresetsRestoresImageSize(t *testing.T) {
 	product := CapabilitySpec{Version: 1, Capability: "image", Options: map[string]OptionConstraint{

@@ -151,7 +151,7 @@ func publicLogicalModel(cached cachedLogicalModel, available bool) PublicLogical
 
 	return PublicLogicalModel{
 		ImagePricing: item.ImagePricing,
-		ID:           item.ID, Code: item.Code, Name: item.Name, Icon: item.Icon,
+		ID:           item.ID, Code: item.Code, Name: item.Name, OptionName: item.OptionName, Icon: item.Icon,
 		Description: item.Description, Capability: item.Capability, SortOrder: item.SortOrder,
 		PricePolicy: item.PricePolicy, PricingMode: pricingMode, DisplayPrice: displayPrice,
 		PriceLabel: priceLabel, BillingMode: item.BillingMode,

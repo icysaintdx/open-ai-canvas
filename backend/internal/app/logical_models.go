@@ -22,6 +22,7 @@ type LogicalModelRequest struct {
 	ImagePricing                *model.ImagePricing `json:"imagePricing,omitempty"`
 	Code                        string              `json:"code"`
 	Name                        string              `json:"name"`
+	OptionName                  string              `json:"optionName"`
 	Icon                        string              `json:"icon"`
 	Description                 string              `json:"description"`
 	Capability                  string              `json:"capability"`
@@ -61,6 +62,7 @@ type PublicLogicalModel struct {
 	ID                          string                        `json:"id"`
 	Code                        string                        `json:"code"`
 	Name                        string                        `json:"name"`
+	OptionName                  string                        `json:"optionName"`
 	Icon                        string                        `json:"icon"`
 	Description                 string                        `json:"description"`
 	Capability                  string                        `json:"capability"`
@@ -194,7 +196,7 @@ func (s *Service) AdminLogicalModels(actor *model.User) ([]AdminLogicalModel, er
 			// Keep invalid entries visible for repair without hiding healthy stage
 			// models from the ecommerce administrator's model catalog.
 			result = append(result, AdminLogicalModel{
-				PublicLogicalModel: PublicLogicalModel{ID: item.ID, Code: item.Code, Name: item.Name, Capability: item.Capability, Available: false},
+				PublicLogicalModel: PublicLogicalModel{ID: item.ID, Code: item.Code, Name: item.Name, OptionName: item.OptionName, Capability: item.Capability, Available: false},
 				Enabled:            item.Enabled,
 				ActiveRevisionID:   graph.Revision.ID,
 				RevisionVersion:    graph.Revision.Version,
@@ -228,14 +230,14 @@ func (s *Service) buildAdminLogicalModel(item model.LogicalModel, graph *reposit
 		if specErr != nil {
 			return nil, specErr
 		}
-		_, channelOK = systemChannelByID[channelModel.ChannelID]
-		channel := systemChannelByID[channelModel.ChannelID]
+		channel, channelOK := systemChannelByID[channelModel.ChannelID]
 		structurallyAvailable := route.Enabled && route.Weight > 0 && channelModel.Enabled && channelOK
-		if structurallyAvailable {
+		active := structurallyAvailable && channel.Enabled
+		if active {
 			projectionRoutes = append(projectionRoutes, cachedLogicalRoute{Route: route, CapabilitySpec: capabilitySpec, ChannelModel: channelModel, Channel: channel})
 		}
 		billingAvailable := item.PricePolicy != "unified" || item.BillingMode != "token" || supportsTokenBilling(item.Capability, channelModel.Protocol)
-		available := structurallyAvailable && billingAvailable && (item.PricePolicy != "channel" || channelModel.PriceConfigured)
+		available := active && billingAvailable && (item.PricePolicy != "channel" || channelModel.PriceConfigured)
 		admin.Routes = append(admin.Routes, AdminLogicalRoute{ID: route.ID, ChannelModelID: channelModel.ID, ChannelID: channelModel.ChannelID, ChannelModelKey: channelModel.ModelKey, ChannelModelName: channelModel.DisplayName, ProviderModelKey: channelModel.ProviderModelKey, Enabled: route.Enabled, Priority: route.Priority, Weight: route.Weight, Available: available, structurallyAvailable: structurallyAvailable, CapabilitySpec: capabilitySpec, Supplier: s.SupplierRouteScore(context.Background(), channel, channelModel.ProviderModelKey)})
 	}
 	routeSpecs := make([]CapabilitySpec, 0, len(admin.Routes))
@@ -254,7 +256,11 @@ func (s *Service) buildAdminLogicalModel(item model.LogicalModel, graph *reposit
 	structuralRouteSpecs := structuralAdminRouteSpecs(admin.Routes)
 	settlementRouteSpecs := settlementReadyAdminRouteSpecs(admin.Routes)
 	admin.ConfigurationError = logicalModelConfigurationError(productSpec, structuralRouteSpecs)
-	admin.AvailabilityError = logicalModelAvailabilityError(item.PricePolicy, productSpec, structuralRouteSpecs, settlementRouteSpecs)
+	if admin.ConfigurationError == "" && len(projectionRoutes) < len(structuralRouteSpecs) && !logicalModelCapabilityCovered(productSpec, enabledLogicalRouteSpecs(projectionRoutes)) {
+		admin.AvailabilityError = "供应渠道停用后，剩余线路无法完整覆盖创作端能力"
+	} else {
+		admin.AvailabilityError = logicalModelAvailabilityError(item.PricePolicy, productSpec, structuralRouteSpecs, settlementRouteSpecs)
+	}
 	admin.Available = len(settlementRouteSpecs) > 0 && admin.ConfigurationError == "" && admin.AvailabilityError == ""
 	return &admin, nil
 }
@@ -507,7 +513,11 @@ func (s *Service) logicalModelBundle(actor *model.User, id string, req LogicalMo
 			return nil, nil, nil, false, BadAuthRequest("前台模型不存在或已删除")
 		}
 	}
-	item.Code, item.Name, item.Icon, item.Description, item.Capability = code, name, strings.TrimSpace(req.Icon), strings.TrimSpace(req.Description), capability
+	optionName := strings.TrimSpace(req.OptionName)
+	if len([]rune(optionName)) > 120 {
+		return nil, nil, nil, false, BadAuthRequest("二级名称不能超过 120 个字符")
+	}
+	item.Code, item.Name, item.OptionName, item.Icon, item.Description, item.Capability = code, name, optionName, strings.TrimSpace(req.Icon), strings.TrimSpace(req.Description), capability
 	if sourceChannelModelID != "" {
 		item.SourceChannelModelID = sourceChannelModelID
 	}

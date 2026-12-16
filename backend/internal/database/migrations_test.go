@@ -33,6 +33,48 @@ func TestCurrentSchemaVersionMatchesMigrationPlan(t *testing.T) {
 	}
 }
 
+func TestLogicalModelOptionNameMigrationPreservesExistingRows(t *testing.T) {
+	db, err := Open(Config{Driver: "sqlite", DSN: "file:migration-logical-model-option-name-v130?mode=memory&cache=shared"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Exec("CREATE TABLE logical_models (id TEXT PRIMARY KEY, name TEXT NOT NULL DEFAULT '')").Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Exec("INSERT INTO logical_models (id, name) VALUES (?, ?)", "LMODEL_000001", "旧商品").Error; err != nil {
+		t.Fatal(err)
+	}
+	var optionNameMigration migration
+	for _, item := range schemaMigrations {
+		if item.version == 130 {
+			optionNameMigration = item
+			break
+		}
+	}
+	if optionNameMigration.apply == nil {
+		t.Fatal("schema v130 migration was not registered")
+	}
+	if err := optionNameMigration.apply(db); err != nil {
+		t.Fatal(err)
+	}
+	if err := optionNameMigration.apply(db); err != nil {
+		t.Fatalf("schema v130 migration was not idempotent: %v", err)
+	}
+	if !db.Migrator().HasColumn(&model.LogicalModel{}, "OptionName") {
+		t.Fatal("schema v130 did not add logical_models.option_name")
+	}
+	var stored struct {
+		Name       string
+		OptionName string
+	}
+	if err := db.Raw("SELECT name, option_name FROM logical_models WHERE id = ?", "LMODEL_000001").Scan(&stored).Error; err != nil {
+		t.Fatal(err)
+	}
+	if stored.Name != "旧商品" || stored.OptionName != "" {
+		t.Fatalf("existing logical model changed during migration: %+v", stored)
+	}
+}
+
 type channelModelProtocolV58 struct {
 	ID       string `gorm:"primaryKey;size:36"`
 	Protocol string `gorm:"size:32;index"`

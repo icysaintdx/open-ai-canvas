@@ -417,7 +417,7 @@ func (s *Service) AggregateLogicalModels(actor *model.User) (*AggregateResult, e
 				nextSpec = intersectCapabilitySpecs(allSpecs)
 			}
 			if _, err := s.SaveAdminLogicalModel(actor, existing.ID, LogicalModelRequest{
-				Code: existing.Code, Name: existing.Name, Icon: existing.Icon, Description: existing.Description,
+				Code: existing.Code, Name: existing.Name, OptionName: existing.OptionName, Icon: existing.Icon, Description: existing.Description,
 				Capability: existing.Capability, Enabled: existing.Enabled, SortOrder: existing.SortOrder,
 				PricePolicy: existing.PricePolicy, BillingMode: existing.BillingMode,
 				UnitPriceMicrocredits: existing.UnitPriceMicrocredits, InputPriceMicrocredits: existing.InputPriceMicrocredits,

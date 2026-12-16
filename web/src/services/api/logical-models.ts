@@ -39,6 +39,7 @@ export type PublicLogicalModel = {
     id: string;
     code: string;
     name: string;
+    optionName?: string;
     icon?: string;
     description: string;
     capability: CapabilitySpec["capability"];
@@ -128,6 +129,7 @@ export function normalizeAdminLogicalModel(model: AdminLogicalModel): AdminLogic
 export type LogicalModelMutation = {
     code: string;
     name: string;
+    optionName?: string;
     icon: string;
     description: string;
     capability: CapabilitySpec["capability"];
@@ -155,7 +157,7 @@ export function aggregateAdminLogicalModels(signal?: AbortSignal) {
 
 export type ModelCatalogDisplayMode = "channel" | "product";
 
-/** 前台选择器形态：channel=一级渠道（历史形态）；product=一级模型商品，二级售卖方式。 */
+/** 前台选择器形态：channel=一级渠道（历史形态）；product=一级模型分组与商品二级选项。 */
 export function getAdminModelCatalogDisplayMode(signal?: AbortSignal) {
     return http.get<{ setting: { mode: ModelCatalogDisplayMode } }>("/admin/settings/model-catalog", { signal });
 }

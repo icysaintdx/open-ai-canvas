@@ -73,11 +73,46 @@ describe("channel model price tier defaults", () => {
         expect(priceTierToForm({ ...base, selector: { videoGenerateAudio: "false" } })).toMatchObject({ matchMode: "default", videoGenerateAudio: "false" });
     });
 
-    test("keeps video matching limited to operation and resolution", () => {
+    test("round-trips duration-only tiers from either API field", () => {
+        const base = priceTierPayloadFromForm("video", defaultPriceTier(), "video") as ChannelModelPriceTier;
+        for (const input of [
+            { ...base, videoSeconds: 5 },
+            { ...base, selector: { videoSeconds: "5" } },
+        ]) {
+            const form = priceTierToForm(input);
+            expect(form).toMatchObject({ matchMode: "advanced", videoSeconds: 5 });
+            expect(priceTierPayloadFromForm("video", form, "video")).toMatchObject({ videoSeconds: 5, selector: { videoSeconds: "5" } });
+        }
+    });
+
+    test("keeps distinct fixed-duration SKUs alongside generic per-second pricing", () => {
+        const fallback = { ...defaultPriceTier(), billingMode: "per_second" as const, unitPrice: 0.5 };
+        const tiers = [fallback, ...[5, 10].map((videoSeconds) => ({ ...defaultPriceTier("advanced"), resolution: "1080p", videoSeconds, providerModelKey: `video-${videoSeconds}`, unitPrice: videoSeconds }))];
+        const restored = tiers.map((tier) => priceTierToForm(priceTierPayloadFromForm("video", tier, "video") as ChannelModelPriceTier));
+        expect(() => validateChannelModelPrices({ capability: "video", protocol: "minimax-video", priceTiers: restored })).not.toThrow();
+        const saved = restored.map((tier) => priceTierPayloadFromForm("video", tier, "video"));
+        expect(saved[0]).toMatchObject({ videoSeconds: 0, billingMode: "per_second", unitPriceMicrocredits: 500000 });
+        expect(saved[0].selector).toEqual({});
+        for (const [index, seconds] of [5, 10].entries()) {
+            expect(saved[index + 1]).toMatchObject({ videoSeconds: seconds, billingMode: "fixed_request", providerModelKey: `video-${seconds}`, selector: { vquality: "1080p", videoSeconds: String(seconds) } });
+        }
+    });
+
+    test("rejects invalid seconds and omits duration from non-video prices", () => {
+        const tier = defaultPriceTier("advanced");
+        for (const videoSeconds of [-1, 1.5, NaN, Infinity]) expect(() => priceTierPayloadFromForm("video", { ...tier, videoSeconds }, "video")).toThrow("非负整数秒");
+        for (const capability of ["image", "audio", "text"] as const) {
+            const saved = priceTierPayloadFromForm(capability, { ...tier, videoSeconds: 5 }, "model");
+            expect(saved.videoSeconds).toBe(0);
+            expect(saved.selector).toEqual({});
+        }
+    });
+
+    test("matches video duration, operation and resolution without hidden audio or image conditions", () => {
         for (const videoGenerateAudio of ["true", "false"]) {
             const tier = { ...defaultPriceTier("advanced"), operation: "image_to_video", resolution: "1080p", videoSeconds: 10, videoGenerateAudio, imageCount: 2 };
-            expect(skuSelectorFromForm("video", tier)).toEqual({ operation: "image_to_video", vquality: "1080p" });
-            expect(priceTierVideoSecondsFromForm("video", tier)).toBe(0);
+            expect(skuSelectorFromForm("video", tier)).toEqual({ operation: "image_to_video", vquality: "1080p", videoSeconds: "10" });
+            expect(priceTierVideoSecondsFromForm("video", tier)).toBe(10);
             expect(skuSelectorFromForm("image", { ...defaultPriceTier("advanced"), videoSeconds: 10, videoGenerateAudio, imageCount: 2 })).toEqual({});
         }
         expect(skuSelectorFromForm("video", defaultPriceTier("advanced"))).toEqual({});

@@ -219,8 +219,8 @@ export function modelCatalogChannels(catalog: ModelCatalogResponse): ModelChanne
     throw new Error("模型目录响应来源无效");
 }
 
-// 已发布商品（逻辑模型）投影为前端的一个虚拟渠道：前台一个商品聚合多条线路，
-// 请求时只携带 logicalModelId，由后台按人工优先级/权重选择线路并计费。
+// 已发布商品（逻辑模型）投影为前端的一个虚拟渠道：商品名作为一级分组，
+// 二级标签优先使用后台自定义名称；请求只携带 logicalModelId，由后台选择线路并计费。
 export function logicalModelChannel(products: PublicLogicalModel[]): ModelChannel | undefined {
     if (!products.length) return undefined;
     const costs = products
@@ -228,13 +228,20 @@ export function logicalModelChannel(products: PublicLogicalModel[]): ModelChanne
         .map((product) => {
             const name = product.name.trim();
             const quality = name.match(/[\s·_-]*[（(]?(满血|特惠|官转|管转)[）)]?$/);
-            const displayName = name.slice(0, quality?.index).trim() || name;
+            const optionName = product.optionName?.trim();
+            const displayName = optionName ? name : name.slice(0, quality?.index).trim() || name;
             const fixed = product.capability === "video" ? "按条" : product.capability === "image" ? "按张" : "按次";
-            const billing = { fixed_request: fixed, per_second: "按秒", token: "按 Token", image_usage: "按用量" }[product.billingMode];
+            const labels = { fixed_request: fixed, per_second: "按秒", token: "按 Token", image_usage: "按用量" };
+            let billing = labels[product.billingMode];
+            if (product.capability === "video" && product.pricePolicy === "channel") {
+                const modes = new Set(product.priceTiers?.map((tier) => tier.billingMode));
+                const [mode] = modes;
+                billing = modes.size > 1 ? "混合计费" : mode ? labels[mode] : "跟随渠道";
+            }
             return {
                 model: product.id,
                 displayName,
-                channelLabel: quality && displayName !== name ? `${billing}·${quality[1]}` : billing,
+                channelLabel: optionName || (quality && displayName !== name ? `${billing}·${quality[1]}` : billing),
                 tags: [],
                 description: product.description,
                 icon: product.icon || "",

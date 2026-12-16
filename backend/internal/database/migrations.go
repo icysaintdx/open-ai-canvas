@@ -13,7 +13,7 @@ import (
 	"gorm.io/gorm"
 )
 
-const CurrentSchemaVersion int64 = 129
+const CurrentSchemaVersion int64 = 130
 
 const baselineSchemaChecksum = "sha256:open-ai-canvas-schema-v1-20260830"
 const schemaMigrationAppliedAtIndexChecksum = "sha256:schema-migrations-applied-at-index-v2-20260830"
@@ -495,6 +495,15 @@ var schemaMigrations = []migration{
 			}
 		}
 		return nil
+	}},
+	{version: 130, name: "logical_model_option_name", checksum: "sha256:logical-model-option-name-v130", apply: func(tx *gorm.DB) error {
+		if !tx.Migrator().HasTable(&model.LogicalModel{}) {
+			return nil
+		}
+		if tx.Migrator().HasColumn(&model.LogicalModel{}, "OptionName") {
+			return nil
+		}
+		return tx.Migrator().AddColumn(&model.LogicalModel{}, "OptionName")
 	}},
 }
 

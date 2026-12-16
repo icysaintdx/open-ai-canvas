@@ -54,6 +54,7 @@ type RouteRuleRow = { channelModelId: string; enabled: boolean; priority: number
 type LogicalModelFormValues = {
     code: string;
     name: string;
+    optionName: string;
     icon: string;
     description: string;
     capability: CapabilityKind;
@@ -156,6 +157,7 @@ export default function LogicalModelsPage() {
                 : {
                       code: "",
                       name: "",
+                      optionName: "",
                       icon: "",
                       description: "",
                       capability,
@@ -310,8 +312,9 @@ export default function LogicalModelsPage() {
                             </span>
                         }
                         secondary={
-                            <span className="font-mono" title={item.code}>
-                                {item.code}
+                            <span title={item.code}>
+                                {item.optionName ? `选项：${item.optionName} · ` : ""}
+                                <span className="font-mono">{item.code}</span>
                             </span>
                         }
                     />
@@ -512,8 +515,11 @@ export default function LogicalModelsPage() {
                                 ) : null}
                                 <EditorSection icon={<Layers3 className="size-4" />} title="前台展示">
                                     <div className="grid gap-3 sm:grid-cols-2">
-                                        <Form.Item name="name" label="显示名称" rules={[{ required: true, message: "请填写显示名称" }]}>
+                                        <Form.Item name="name" label="一级分组名称" extra="名称相同的商品会自动合并到同一组。" rules={[{ required: true, message: "请填写一级分组名称" }]}>
                                             <Input placeholder="例如：Seedance 视频" />
+                                        </Form.Item>
+                                        <Form.Item name="optionName" label="二级选项名称" extra="例如官转A、经济按秒；留空时沿用自动生成的计费标签。">
+                                            <Input placeholder="例如：官转A、经济按秒；留空则自动显示计费方式" />
                                         </Form.Item>
                                         <Form.Item name="code" label="模型代码" rules={[{ required: true, message: "请填写模型代码" }]}>
                                             <Input placeholder="例如：seedance-video" />
@@ -821,6 +827,7 @@ function logicalModelToForm(item: AdminLogicalModel): LogicalModelFormValues {
     return {
         code: item.code,
         name: item.name,
+        optionName: item.optionName || "",
         icon: item.icon || "",
         description: item.description,
         capability: item.capability,
@@ -844,6 +851,7 @@ function logicalModelPayload(values: LogicalModelFormValues, sourceSpecs: Capabi
     return {
         code: values.code.trim(),
         name: values.name.trim(),
+        optionName: values.optionName.trim(),
         icon: values.icon.trim(),
         description: values.description?.trim() || "",
         capability: values.capability,

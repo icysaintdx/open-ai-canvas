@@ -339,8 +339,18 @@ describe("pricing write validation", () => {
         video.priceTiers[0].outputTokenPrice = 0.000001;
         expect(() => validateChannelModelPrices(video)).not.toThrow();
     });
+    test("accepts duration-only video tiers alongside a per-second fallback but rejects duplicates", () => {
+        const video = { ...draft, capability: "video" as const, protocol: "minimax-video" };
+        const fallback = { ...defaultPriceTier(), billingMode: "per_second" as const, unitPrice: 0.5 };
+        const tiers = [5, 10].map((videoSeconds) => ({ ...defaultPriceTier("advanced"), videoSeconds, providerModelKey: `video-${videoSeconds}` }));
+        expect(() => validateChannelModelPrices({ ...video, priceTiers: [fallback, ...tiers] })).not.toThrow();
+        expect(() => validateChannelModelPrices({ ...video, priceTiers: [...tiers, { ...tiers[0], providerModelKey: "other" }] })).toThrow("重复");
+        for (const videoSeconds of [0, -1, 1.5, NaN, Infinity]) {
+            expect(() => validateChannelModelPrices({ ...video, priceTiers: [{ ...defaultPriceTier("advanced"), videoSeconds }] })).toThrow("匹配条件");
+        }
+    });
     test("rejects removed video conditions and accepts visible operation or resolution matches", () => {
-        for (const hiddenCondition of [{ videoGenerateAudio: "false" }, { videoSeconds: 5 }, { imageCount: 2 }]) {
+        for (const hiddenCondition of [{ videoGenerateAudio: "false" }, { imageCount: 2 }]) {
             expect(() => validateChannelModelPrices({ ...draft, capability: "video", protocol: "volcengine-ark-video", priceTiers: [{ ...defaultPriceTier("advanced"), billingMode: "token", ...hiddenCondition }] })).toThrow("匹配条件");
         }
         expect(() => validateChannelModelPrices({ ...draft, capability: "video", protocol: "volcengine-ark-video", priceTiers: [{ ...defaultPriceTier("advanced"), operation: "image_to_video" }] })).not.toThrow();
