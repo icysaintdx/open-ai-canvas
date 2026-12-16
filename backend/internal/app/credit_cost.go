@@ -36,6 +36,21 @@ func snapshotCreditCost(order *model.BillingOrder, tier *model.ChannelModelPrice
 	order.CostPricing = tier.CostPricing
 	order.CostBillingMode = tier.BillingMode
 	order.CostQuantity = 1
+	if tier.BillingMode == "per_second" && seedanceKey.MatchString(tier.ProviderModelKey) && tier.CostPricing.Configured && tier.CostPricing.OutputTokenPriceMicrocredits > 0 && tier.CostPricing.ReferenceVideoOutputTokenPriceMicrocredits > 0 {
+		order.CostBillingMode = "token"
+		order.CostVideoFormulaTokens = 0
+		if estimate.Video != nil {
+			if !estimate.Video.ReferenceDurationEstimated {
+				order.CostVideoFormulaTokens = estimate.Video.FormulaTokens
+			}
+			if estimate.Video.ReferenceSeconds > 0 {
+				order.CostPricing.OutputTokenPriceMicrocredits = tier.CostPricing.ReferenceVideoOutputTokenPriceMicrocredits
+			}
+		} else {
+			order.CostPricing.Configured = false
+		}
+		return
+	}
 	if tier.BillingMode == "per_second" {
 		order.CostQuantity = quantity
 	}

@@ -14,11 +14,12 @@ func (r *Repository) CreateSupplierSnapshot(snapshot *model.SupplierSnapshot) er
 	return r.db.Create(snapshot).Error
 }
 
-func (r *Repository) UpdateSupplierTierCost(tier model.ChannelModelPriceTier, amount int64, stamp time.Time) error {
+func (r *Repository) UpdateSupplierTierCost(tier model.ChannelModelPriceTier, cost model.CreditCostPricing, stamp time.Time) error {
 	result := r.db.Model(&model.ChannelModelPriceTier{}).
 		Where("id = ? AND channel_model_id = ? AND enabled = ? AND updated_at = ?", tier.ID, tier.ChannelModelID, tier.Enabled, tier.UpdatedAt).
 		Where("cost_configured = ? AND cost_unit_price_microcredits = ?", tier.CostPricing.Configured, tier.CostPricing.UnitPriceMicrocredits).
-		UpdateColumns(map[string]any{"cost_configured": true, "cost_unit_price_microcredits": amount, "updated_at": stamp})
+		UpdateColumns(map[string]any{"cost_configured": true, "cost_unit_price_microcredits": cost.UnitPriceMicrocredits, "updated_at": stamp,
+			"cost_output_token_price_microcredits": cost.OutputTokenPriceMicrocredits, "cost_reference_video_output_token_price_microcredits": cost.ReferenceVideoOutputTokenPriceMicrocredits})
 	if result.Error != nil {
 		return result.Error
 	}
@@ -43,9 +44,9 @@ func (r *Repository) SaveSupplierCatalog(snapshot, catalog *model.SupplierSnapsh
 			return err
 		}
 		return tx.Clauses(clause.OnConflict{
-			Columns: []clause.Column{{Name: "id"}},
+			Columns:   []clause.Column{{Name: "id"}},
 			DoUpdates: clause.AssignmentColumns([]string{"captured_at", "payload_json"}),
-			Where: clause.Where{Exprs: []clause.Expression{clause.Expr{SQL: "supplier_snapshots.captured_at < excluded.captured_at"}}},
+			Where:     clause.Where{Exprs: []clause.Expression{clause.Expr{SQL: "supplier_snapshots.captured_at < excluded.captured_at"}}},
 		}).Create(catalog).Error
 	})
 }

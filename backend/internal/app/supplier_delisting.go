@@ -144,12 +144,12 @@ func exactSupplierGroup(snapshot *SupplierSnapshot, website model.ChannelWebsite
 				return nil
 			}
 			result.models[row.ModelName] = true
-			if row.cost.Amount > 0 {
+			if row.cost.Amount > 0 || row.cost.ByResolution != nil {
 				result.costs[row.ModelName] = row.cost
 			}
 		}
 	}
-	if len(result.models) == 0 {
+	if len(result.models) == 0 && (result.fetched.IsZero() || !managedVideoGroup(website.Name, group)) {
 		return nil
 	}
 	return result
