@@ -22,6 +22,13 @@ test("only actionable changes for the selected site and key use the upstream mod
     expect(report?.pending).toEqual(["VIP · upstream 改价，复核定价：直价 ¥1 → ¥2", "VIP · removed 已移除，核查路由和替代模型", "VIP · new 新增，评估是否接入"]);
 });
 
+test("confirmed stop is scoped to the site and group and replaces the removal warning", () => {
+    const alert = { site: "供给站", group: "VIP", model: "removed", confirmedAt: snapshot.modelPlazaSyncedAt };
+    const report = supplierChanges(scope, { models, snapshot: { ...snapshot, delistingAlerts: [alert, { ...alert, site: "别站" }, { ...alert, group: "other" }] } });
+    expect(report?.stopped).toEqual([alert]);
+    expect(report?.pending.join()).not.toContain("removed");
+});
+
 test("no comparison without ordered complete snapshots or an unambiguous website", () => {
     for (const patch of [
         { previousModelPlaza: undefined },

@@ -409,6 +409,7 @@ func (r *Repository) SaveLogicalModelBundle(item *model.LogicalModel, revision *
 			result := tx.Model(&model.LogicalModel{}).Where("id = ?", item.ID).Updates(map[string]any{
 				"code":                           item.Code,
 				"name":                           item.Name,
+				"option_name":                    item.OptionName,
 				"icon":                           item.Icon,
 				"description":                    item.Description,
 				"capability":                     item.Capability,

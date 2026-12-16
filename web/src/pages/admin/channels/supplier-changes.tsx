@@ -10,6 +10,7 @@ type SupplierPlazaModel = {
     modelName: string;
 } & Partial<Record<keyof typeof priceFields, string | number>>;
 type Snapshot = {
+    delistingAlerts?: { site: string; group: string; model: string; confirmedAt: string }[];
     channels?: { name: string; host: string }[];
     modelPlaza?: SupplierPlazaModel[];
     modelPlazaCount?: number;
@@ -65,6 +66,7 @@ export function supplierChanges({ website, groups }: Scope, { snapshot, models }
     const site = normalize(matches.length === 1 ? matches[0].name : website.name);
     const sameName = snapshot.channels?.filter((channel) => normalize(channel.name) === site) || [];
     if (!site || matches.length > 1 || sameName.length > 1 || (sameName[0]?.host && normalize(sameName[0].host) !== host)) return;
+    const stopped = (snapshot.delistingAlerts ?? []).filter((alert) => normalize(alert.site) === site && groups.some((group) => group.name.trim() === alert.group));
     const pending: string[] = [];
     const skipped: string[] = [];
     const unpriced: string[] = [];
@@ -85,8 +87,9 @@ export function supplierChanges({ website, groups }: Scope, { snapshot, models }
         for (const [key, oldRow] of before) {
             if (!configured.has(key)) continue;
             const row = after.get(key);
-            if (!row) pending.push(`${name} · ${key} 已移除，核查路由和替代模型`);
-            else {
+            if (!row) {
+                if (!stopped.some((alert) => alert.group === name && alert.model === key)) pending.push(`${name} · ${key} 已移除，核查路由和替代模型`);
+            } else {
                 const changes = pricingChanges(oldRow, row);
                 if (changes) pending.push(`${name} · ${key} 改价，复核定价：${changes}`);
                 else if (!oldRow.directPrice || !row.directPrice) unpriced.push(`${name} · ${key}`);
@@ -96,8 +99,8 @@ export function supplierChanges({ website, groups }: Scope, { snapshot, models }
             if (!before.has(key) && !configured.has(key)) pending.push(`${name} · ${key} 新增，评估是否接入`);
         }
     }
-    if (!comparable && !skipped.length) return;
-    return { pending, skipped, unpriced, start: comparable ? start : undefined, end };
+    if (!comparable && !skipped.length && !stopped.length) return;
+    return { stopped, pending, skipped, unpriced, start: comparable ? start : undefined, end };
 }
 
 export function SupplierChanges(scope: Scope) {
@@ -108,8 +111,9 @@ export function SupplierChanges(scope: Scope) {
         let timer: number;
         async function refresh() {
             try {
-                const [snapshot, result] = await Promise.all([http.get<Snapshot>("/admin/supplier/latest", { signal }), listAdminAllChannelModels()]);
-                if (!signal.aborted) setData(snapshot && Array.isArray(result.models) ? { snapshot, models: result.models } : null);
+                const [snapshot, result, history] = await Promise.all([http.get<Snapshot>("/admin/supplier/latest", { signal }), listAdminAllChannelModels(), http.get<Snapshot[]>("/admin/supplier/snapshots", { signal, params: { limit: 100 } })]);
+                const delistingAlerts = history.flatMap((entry) => entry.delistingAlerts ?? []);
+                if (!signal.aborted) setData(snapshot && Array.isArray(result.models) ? { snapshot: { ...snapshot, delistingAlerts }, models: result.models } : null);
             } catch {
                 if (!signal.aborted) setData(null);
             }
@@ -143,6 +147,11 @@ export function SupplierChanges(scope: Scope) {
                         {report.start && `${new Date(report.start).toLocaleString()} → `}
                         {new Date(report.end).toLocaleString()}
                     </span>
+                    {report.stopped.map((alert) => (
+                        <p className="break-words font-medium text-foreground" key={`${alert.confirmedAt}:${alert.group}:${alert.model}`}>
+                            {new Date(alert.confirmedAt).toLocaleString()} · 上游下架，已自动停用线路：{alert.group} · {alert.model}
+                        </p>
+                    ))}
                     {report.skipped.length > 0 && <p>目录缺失或匹配不唯一，未比较：{report.skipped.join("、")}</p>}
                     <ul className="space-y-1 break-words">
                         {report.pending.map((item, index) => (

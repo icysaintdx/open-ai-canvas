@@ -30,6 +30,7 @@ const (
 // SupplierSnapshot 是路由侧使用的规范化上游供给快照。
 // 它只描述“供给是否健康、余额是否充足、倍率是否有优势”，不承担请求转发。
 type SupplierSnapshot struct {
+	DelistingAlerts []SupplierDelistingAlert `json:"delistingAlerts,omitempty"`
 	Source       string                    `json:"source"`
 	CapturedAt   time.Time                 `json:"capturedAt"`
 	BaseURL      string                    `json:"baseUrl"`
@@ -46,6 +47,9 @@ type SupplierSnapshot struct {
 
 // SupplierPlazaModel 一行 = 上游渠道 × 分组 × 模型，字段口径与 OHLao 模型广场一致。
 type SupplierPlazaModel struct {
+	channelID uint
+	siteURL string
+	fetchedAt string
 	ChannelName     string  `json:"channelName"`
 	GroupName       string  `json:"groupName"`
 	ModelName       string  `json:"modelName"`
@@ -100,6 +104,7 @@ type SupplierRouteSignal struct {
 }
 
 type SupplierSnapshotSummary struct {
+	DelistingAlerts []SupplierDelistingAlert `json:"delistingAlerts,omitempty"`
 	ID           string    `json:"id"`
 	Source       string    `json:"source"`
 	CapturedAt   time.Time `json:"capturedAt"`
@@ -147,6 +152,9 @@ type ohlaoChannel struct {
 
 // ohlaoPlazaRow 对应 OHLao GET /api/ohlao/upstream-models 的单行（Go 字段名即 JSON 键）。
 type ohlaoPlazaRow struct {
+	ChannelID uint `json:"ChannelID"`
+	SiteURL string `json:"SiteURL"`
+	FetchedAt string `json:"FetchedAt"`
 	ID              uint    `json:"ID"`
 	ChannelName     string  `json:"ChannelName"`
 	GroupName       string  `json:"GroupName"`
@@ -187,6 +195,9 @@ func fetchOHLaoModelPlaza(ctx context.Context, baseURL, token string) ([]Supplie
 		}
 		groupRatio := ohlaoPricingGroupRatio(row.PricingJSON)
 		item := SupplierPlazaModel{
+			channelID:       row.ChannelID,
+			siteURL:         row.SiteURL,
+			fetchedAt:       row.FetchedAt,
 			ChannelName:     strings.TrimSpace(row.ChannelName),
 			GroupName:       strings.TrimSpace(row.GroupName),
 			ModelName:       strings.TrimSpace(row.ModelName),
@@ -405,39 +416,18 @@ func (s *Service) SyncOHLaoSupplierWithCredentials(ctx context.Context, baseURL,
 		snapshot.Channels = append(snapshot.Channels, item)
 	}
 
-	previous, err := s.LatestSupplierSnapshot(ctx)
-	if err != nil {
-		return nil, err
-	}
-	carrySupplierBaseline(snapshot, previous)
-	catalogPayload, err := json.Marshal(snapshot)
-	if err != nil {
-		return nil, err
-	}
-	compact := *snapshot
-	compact.ModelPlaza, compact.PreviousModelPlaza = nil, nil
-	payload, err := json.Marshal(compact)
-	if err != nil {
-		return nil, err
-	}
 	id, idErr := s.repo.NextPrefixedID("sup")
 	if idErr != nil || id == "" {
 		id = fmt.Sprintf("sup_%d", time.Now().UnixNano())
 	}
-	record := &model.SupplierSnapshot{
-		ID:           id,
-		Source:       SupplierSourceOHLao,
-		CapturedAt:   snapshot.CapturedAt,
-		ChannelCount: snapshot.ChannelCount,
-		PayloadJSON:  string(payload),
-	}
-	catalog := &model.SupplierSnapshot{ID: "ohlao_catalog", Source: "ohlao_catalog", CapturedAt: snapshot.CapturedAt, PayloadJSON: string(catalogPayload)}
-	if err := s.repo.SaveSupplierCatalog(record, catalog); err != nil {
+	if err := s.saveSupplierSync(ctx, id, snapshot); err != nil {
 		return nil, err
 	}
 	s.supplierSnapshotMu.Lock()
-	s.supplierSnapshot = snapshot
-	s.supplierSnapshotAt = time.Now()
+	if s.supplierSnapshot == nil || snapshot.CapturedAt.After(s.supplierSnapshot.CapturedAt) {
+		s.supplierSnapshot = snapshot
+		s.supplierSnapshotAt = time.Now()
+	}
 	s.supplierSnapshotMu.Unlock()
 	// 供给同步完成后刷新自动聚合商品（只追加线路/新建停用商品），后台执行不阻塞同步返回。
 	go s.autoAggregateLogicalModels()
@@ -807,7 +797,12 @@ func (s *Service) ListSupplierSnapshots(ctx context.Context, limit int) ([]Suppl
 	}
 	result := make([]SupplierSnapshotSummary, 0, len(records))
 	for _, record := range records {
+		var history SupplierSnapshotSummary
+		if err := json.Unmarshal([]byte(record.PayloadJSON), &history); err != nil {
+			return nil, err
+		}
 		result = append(result, SupplierSnapshotSummary{
+			DelistingAlerts: history.DelistingAlerts,
 			ID:           record.ID,
 			Source:       record.Source,
 			CapturedAt:   record.CapturedAt,

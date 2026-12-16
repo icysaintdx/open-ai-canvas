@@ -56,6 +56,7 @@ func carrySupplierBaseline(current, previous *SupplierSnapshot) {
 func catalogCounts(rows []SupplierPlazaModel) map[SupplierPlazaModel]int {
 	counts := make(map[SupplierPlazaModel]int, len(rows))
 	for _, row := range rows {
+		row.channelID, row.siteURL, row.fetchedAt = 0, "", ""
 		counts[row]++
 	}
 	return counts

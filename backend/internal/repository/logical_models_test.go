@@ -73,12 +73,17 @@ func TestSaveLogicalModelBundleAllocatesMonotonicRevisionSequence(t *testing.T) 
 		t.Fatal(err)
 	}
 	updated.Name = "Demo 2"
+	updated.OptionName = "经济版 · 按条"
 	updated.UpdatedAt = time.Now()
 	second := &model.LogicalModelRevision{ID: "REVISION_2", LogicalModelID: item.ID, CapabilitySpecJSON: `{"version":1,"capability":"text"}`, DefaultOptionsJSON: `{}`, CreatedAt: time.Now()}
 	if err := repo.SaveLogicalModelBundle(&updated, second, nil, false); err != nil {
 		t.Fatal(err)
 	}
 
+	reloaded, err := repo.LogicalModel(item.ID)
+	if err != nil || reloaded.OptionName != updated.OptionName {
+		t.Fatalf("reload option name: model=%+v err=%v", reloaded, err)
+	}
 	var revisions []model.LogicalModelRevision
 	if err := db.Order("version asc").Find(&revisions).Error; err != nil {
 		t.Fatal(err)

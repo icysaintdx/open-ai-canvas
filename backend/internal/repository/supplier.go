@@ -14,6 +14,15 @@ func (r *Repository) CreateSupplierSnapshot(snapshot *model.SupplierSnapshot) er
 	return r.db.Create(snapshot).Error
 }
 
+func (r *Repository) LockSupplierCatalog(id string) (*model.SupplierSnapshot, error) {
+	var row model.SupplierSnapshot
+	err := r.db.Clauses(clause.Locking{Strength: "UPDATE"}).First(&row, "id = ?", id).Error
+	if err == gorm.ErrRecordNotFound {
+		return nil, nil
+	}
+	return &row, err
+}
+
 func (r *Repository) SaveSupplierCatalog(snapshot, catalog *model.SupplierSnapshot) error {
 	return r.db.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Create(snapshot).Error; err != nil {
