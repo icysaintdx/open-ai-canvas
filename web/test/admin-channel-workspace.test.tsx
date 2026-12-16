@@ -1,15 +1,31 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import { App } from "antd";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import { normalizeChannelCategory, openChannelWorkspace, selectChannelWorkspace } from "../src/pages/admin/channels/channel-workspace-state";
-import { ChannelModelManager } from "../src/pages/admin/components/channel-model-manager";
+import { ChannelModelManager, loadChannelProtocols } from "../src/pages/admin/components/channel-model-manager";
+import { http } from "../src/services/api/request";
 import type { ModelChannel } from "../src/stores/use-config-store";
 
 const channels: ModelChannel[] = [
     { id: "first", name: "主渠道", baseUrl: "https://first.example/v1", apiKey: "", apiFormat: "openai", models: ["model-a"], enabled: true },
     { id: "second", name: "备用渠道", baseUrl: "https://second.example/v1", apiKey: "", apiFormat: "openai", models: [], enabled: false },
 ];
+
+test("concurrent key groups share only the in-flight protocol request and can retry", async () => {
+    const get = spyOn(http, "get").mockResolvedValue({ providers: [] });
+    try {
+        await Promise.all(Array.from({ length: 31 }, () => loadChannelProtocols()));
+        expect(get).toHaveBeenCalledTimes(1);
+        expect(get).toHaveBeenCalledWith("/plugins/catalog", { params: { scope: "admin.system-channel", capability: undefined } });
+        get.mockRejectedValueOnce(new Error("offline"));
+        await expect(loadChannelProtocols()).rejects.toThrow("offline");
+        expect(await loadChannelProtocols()).toEqual([]);
+        expect(get).toHaveBeenCalledTimes(3);
+    } finally {
+        get.mockRestore();
+    }
+});
 
 test("channel workspace defaults to the first channel and restores a selected channel", () => {
     expect(selectChannelWorkspace(channels, "", "all", null).selectedChannel).toBe(channels[0]);

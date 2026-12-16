@@ -22,6 +22,31 @@ test("only actionable changes for the selected site and key use the upstream mod
     expect(report?.pending).toEqual(["VIP · upstream 改价，复核定价：直价 ¥1 → ¥2", "VIP · removed 已移除，核查路由和替代模型", "VIP · new 新增，评估是否接入"]);
 });
 
+test("invalid catalog rows cannot crash rendering or imply a removal", () => {
+    for (const invalid of [null, { ...row("bad"), groupName: 42 }, { ...row("bad"), modelName: 42 }]) {
+        const modelPlaza = [...snapshot.modelPlaza, invalid] as typeof snapshot.modelPlaza;
+        const report = supplierChanges(scope, { snapshot: { ...snapshot, modelPlaza }, models });
+        expect(report?.pending ?? []).toEqual([]);
+        expect(report?.skipped.length ?? 1).toBeGreaterThan(0);
+    }
+});
+
+test("additional key groups do not rescan unrelated OPS rows", () => {
+    let reads = 0;
+    const foreign = {
+        ...row("other"),
+        get channelName() {
+            reads++;
+            return "other";
+        },
+    };
+    const groups = [...scope.groups, ...Array.from({ length: 30 }, (_, index) => ({ name: `extra${index}`, id: `${index}` }))];
+    const report = supplierChanges({ ...scope, groups }, { snapshot: { ...snapshot, modelPlaza: [...snapshot.modelPlaza, foreign] }, models });
+    expect(report?.pending).toHaveLength(3);
+    expect(report?.skipped).toHaveLength(30);
+    expect(reads).toBeLessThanOrEqual(2);
+});
+
 test("confirmed stop is scoped to the site and group and replaces the removal warning", () => {
     const alert = { site: "供给站", group: "VIP", model: "removed", confirmedAt: snapshot.modelPlazaSyncedAt };
     const report = supplierChanges(scope, { models, snapshot: { ...snapshot, delistingAlerts: [alert, { ...alert, site: "别站" }, { ...alert, group: "other" }] } });

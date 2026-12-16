@@ -21,20 +21,30 @@ type Snapshot = {
 type Scope = { website: Pick<ChannelWebsite, "name" | "baseUrl">; groups: { id: string; name: string }[] };
 type Supply = { snapshot: Snapshot; models: Pick<AdminChannelModelListItem, "channelId" | "providerModelKey" | "modelKey">[] };
 
-const normalize = (value?: string) => value?.trim().toLowerCase() || "";
+const normalize = (value?: string) => (typeof value === "string" ? value.trim().toLowerCase() : "");
 
-function catalog(rows: SupplierPlazaModel[], site: string, group: string) {
-    const models = new Map<string, SupplierPlazaModel>();
+function catalog(rows: SupplierPlazaModel[], site: string) {
+    const groups = new Map<string, Map<string, SupplierPlazaModel> | null>();
     for (const row of rows) {
-        if (!normalize(row?.channelName)) return;
-        if (normalize(row.channelName) !== site) continue;
+        const channel = normalize(row?.channelName);
+        if (!channel) return;
+        if (channel !== site) continue;
         if (typeof row.groupName !== "string") return;
-        if ((row.groupName.trim() || "default") !== group) continue;
-        const key = row.modelName?.trim();
-        if (!key || models.has(key)) return;
+        const group = row.groupName.trim() || "default";
+        let models = groups.get(group);
+        if (models === null) continue;
+        const key = typeof row.modelName === "string" ? row.modelName.trim() : "";
+        if (!key || models?.has(key)) {
+            groups.set(group, null);
+            continue;
+        }
+        if (!models) {
+            models = new Map();
+            groups.set(group, models);
+        }
         models.set(key, row);
     }
-    return models.size ? models : undefined;
+    return groups;
 }
 
 function pricingChanges(before: SupplierPlazaModel, after: SupplierPlazaModel) {
@@ -70,12 +80,13 @@ export function supplierChanges({ website, groups }: Scope, { snapshot, models }
     const pending: string[] = [];
     const skipped: string[] = [];
     const unpriced: string[] = [];
+    const beforeGroups = comparable ? catalog(previous, site) : undefined;
+    const afterGroups = catalog(current, site);
     for (const group of groups) {
         const name = group.name.trim();
-        const before = comparable ? catalog(previous, site, name) : undefined;
-        const after = catalog(current, site, name);
-        const siteRows = current.filter((row) => normalize(row.channelName) === site);
-        if (!after && siteRows.length && !siteRows.some((row) => (row.groupName?.trim() || "default") === name)) {
+        const before = beforeGroups?.get(name);
+        const after = afterGroups?.get(name);
+        if (afterGroups?.size && !afterGroups.has(name)) {
             skipped.push(`${name}（当前目录无同名分组，请核对绑定或迁移线路）`);
             continue;
         }

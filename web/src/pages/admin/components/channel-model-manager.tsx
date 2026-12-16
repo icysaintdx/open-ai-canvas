@@ -43,6 +43,15 @@ export type ChannelModelFilters = {
     status: "all" | "enabled" | "disabled" | "unhealthy";
 };
 
+let protocolRequest: ReturnType<typeof fetchPluginProviderCatalog> | undefined;
+
+export function loadChannelProtocols() {
+    protocolRequest ??= fetchPluginProviderCatalog("admin.system-channel").finally(() => {
+        protocolRequest = undefined;
+    });
+    return protocolRequest;
+}
+
 export function ChannelModelManager({
     channel,
     onChanged,
@@ -107,7 +116,7 @@ export function ChannelModelManager({
         setProtocolLoading(true);
         setProtocolError("");
         try {
-            setAvailableProtocols(await fetchPluginProviderCatalog("admin.system-channel"));
+            setAvailableProtocols(await loadChannelProtocols());
         } catch (error) {
             setAvailableProtocols([]);
             setProtocolError(error instanceof Error ? error.message : "无法读取协议目录");
