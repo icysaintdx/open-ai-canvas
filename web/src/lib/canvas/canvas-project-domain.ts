@@ -637,14 +637,16 @@ export function applyBatchPrimaryImage(root: CanvasNodeData, primary: CanvasNode
 export function applyGenerationOutputPrimary(root: CanvasNodeData, primary: CanvasNodeData): CanvasNodeData {
     const rootId = primary.metadata?.generationOutputRootId;
     const outputIndex = primary.metadata?.generationOutputIndex;
-    if (!rootId || rootId !== root.id || typeof outputIndex !== "number") return root;
+    if (!rootId || rootId !== root.id || typeof outputIndex !== "number" || root.type !== CanvasNodeType.Audio || primary.type !== CanvasNodeType.Audio) return root;
+    if (!root.metadata?.taskId || root.metadata.locked || root.metadata.status !== "success" || root.metadata.generationOutputNodeIds?.[outputIndex] !== primary.id) return root;
+    if (primary.metadata?.generationOutputTaskId !== root.metadata.taskId || primary.metadata.taskId !== root.metadata.taskId || primary.metadata.status !== "success" || !primary.metadata.content || !primary.metadata.assetId) return root;
     return {
         ...root,
-        width: primary.width,
-        height: primary.height,
         metadata: {
             ...root.metadata,
             generationOutputPrimaryIndex: outputIndex,
+            waveform: undefined,
+            waveformVersion: undefined,
             content: primary.metadata?.content,
             storageKey: primary.metadata?.storageKey,
             assetId: primary.metadata?.assetId,

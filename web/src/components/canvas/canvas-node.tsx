@@ -172,7 +172,7 @@ export const CanvasNode = React.memo(function CanvasNode({
     const showProducedModel = showImageInfo && hasMediaContent && Boolean(producedModelStored);
     const isBatchRoot = data.type === CanvasNodeType.Image && Boolean(data.metadata?.isBatchRoot) && (batchCount > 1 || Boolean(data.metadata?.imageLayerGroup));
     const isBatchChild = data.type === CanvasNodeType.Image && Boolean(data.metadata?.batchRootId);
-    const isGenerationOutputChild = Boolean(data.metadata?.generationOutputRootId);
+    const isGenerationOutputChild = hasAudioContent && data.metadata?.status === "success" && Boolean(data.metadata.generationOutputRootId);
     const showVersionBadge = !readOnly && Boolean(openMediaVersions) && hasMediaVersionHistory(data);
     const dramaStale = !readOnly && Boolean(dramaStaleNodeIds?.has(data.id));
     const showStatusTrack = Boolean(resourceLabel || data.metadata?.locked || isBatchRoot || (isBatchChild && !readOnly) || (hasMediaContent && !readOnly) || showVersionBadge || dramaStale);
@@ -433,7 +433,9 @@ export const CanvasNode = React.memo(function CanvasNode({
                         {hasMediaContent && !readOnly ? <ResourceStorageBadge storageKey={data.metadata?.storageKey} active={isActive} theme={theme} /> : null}
                         {isBatchRoot ? <BatchToggleBadge count={batchCount} expanded={batchExpanded} theme={theme} onToggle={() => onToggleBatch?.(data.id)} /> : null}
                         {data.metadata?.imageLayerGroup && !readOnly ? <CanvasImageLayerControls node={data} /> : null}
-                        {isGenerationOutputChild && !readOnly ? <BatchPrimaryBadge visible={batchPrimary || hovered || isSelected} selected={batchPrimary} theme={theme} onSelect={() => onSetBatchPrimary?.(data)} /> : null}
+                        {(isGenerationOutputChild || (isBatchChild && !data.metadata?.imageLayer && !data.metadata?.layerExtraction)) && !readOnly ? (
+                            <BatchPrimaryBadge audio={isGenerationOutputChild} visible={batchPrimary || hovered || isSelected} selected={batchPrimary} theme={theme} onSelect={() => onSetBatchPrimary?.(data)} />
+                        ) : null}
                         {dramaStale ? <DramaStaleBadge theme={theme} onRefresh={refreshFromDrama ? () => refreshFromDrama(data) : undefined} /> : null}
                         {showVersionBadge ? <MediaVersionBadge node={data} theme={theme} onOpen={() => openMediaVersions?.(data)} /> : null}
                         {data.metadata?.locked ? <NodeLockBadge theme={theme} /> : null}
@@ -676,13 +678,14 @@ function BatchToggleBadge({ count, expanded, theme, onToggle }: { count: number;
     );
 }
 
-function BatchPrimaryBadge({ visible, selected, theme, onSelect }: { visible: boolean; selected: boolean; theme: CanvasTheme; onSelect: () => void }) {
+function BatchPrimaryBadge({ audio, visible, selected, theme, onSelect }: { audio?: boolean; visible: boolean; selected: boolean; theme: CanvasTheme; onSelect: () => void }) {
+    const label = audio ? "主音频" : "主图";
     return (
         <button
             type="button"
             className={`canvas-node-tool-button inline-flex h-7 shrink-0 items-center gap-1 rounded-md border px-2 text-[var(--fs-tiny)] font-medium backdrop-blur-md transition-opacity ${visible ? "opacity-100" : "pointer-events-none opacity-0"}`}
             style={{ background: theme.toolbar.panel, borderColor: selected ? theme.accent.primary : theme.toolbar.border, color: selected ? theme.accent.primary : theme.node.text }}
-            aria-label={selected ? "当前主图" : "设置为主图"}
+            aria-label={selected ? `当前${label}` : `设置为${label}`}
             aria-pressed={selected}
             onClick={(event) => {
                 event.stopPropagation();
@@ -692,7 +695,7 @@ function BatchPrimaryBadge({ visible, selected, theme, onSelect }: { visible: bo
             onPointerDown={(event) => event.stopPropagation()}
         >
             <Star className={`size-3 ${selected ? "fill-current" : ""}`} style={{ color: theme.accent.primary }} />
-            {selected ? "当前主图" : "主图"}
+            {selected ? `当前${label}` : label}
         </button>
     );
 }

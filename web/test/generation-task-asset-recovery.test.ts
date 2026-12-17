@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import localforage from "localforage";
+import { applyGenerationOutputPrimary } from "@/lib/canvas/canvas-project-domain";
+import { generationOutputConnections } from "@/lib/canvas/canvas-generation-result";
 
 import { apiClient } from "@/services/api/request";
 import { materializeGenerationTaskAssets, projectGenerationTaskResult } from "@/services/project-asset-sync";
@@ -112,15 +114,19 @@ describe("已完成生成资产恢复", () => {
         const node = { id: "root", type: CanvasNodeType.Audio, title: "音乐", width: 300, height: 120, position: { x: 0, y: 0 } };
         const apply = (nodes: CanvasNodeData[]) => applyMaterializedGenerationTaskResultToNodes(nodes, { ...projected, outputs }, outputs[0], "attach:audio", node.id);
         const first = await apply([node]);
-        expect(first.nodes.map((item) => item.metadata?.assetId)).toEqual(["audio-0", "audio-1"]);
-        expect(first.nodes.map((item) => item.metadata?.durationMs)).toEqual([157000, 184000]);
-        expect(first.nodes.map((item) => item.metadata?.prompt)).toEqual(["恢复结果", "恢复结果"]);
-        expect(first.nodes.map((item) => item.metadata?.taskId)).toEqual([task.id, task.id]);
-        expect(first.nodes.map((item) => item.metadata?.retryOf)).toEqual(["prior-failure", "prior-failure"]);
-        expect(first.nodes[1]).toMatchObject({ id: "root:task:task-recovery:audio:1", metadata: { generationOutputRootId: "root", generationOutputTaskId: task.id, generationOutputIndex: 1 } });
-        const moved = { ...first.nodes[1], title: "备选", position: { x: 800, y: 120 } };
-        expect((await apply([first.nodes[0], moved])).nodes[1]).toEqual(moved);
-        expect((await apply(first.nodes)).nodes).toHaveLength(2);
+        const [root, firstTrack, secondTrack] = first.nodes;
+        expect(first.nodes.map((item) => item.metadata?.assetId)).toEqual(["audio-0", "audio-0", "audio-1"]);
+        expect(first.nodes.map((item) => item.metadata?.durationMs)).toEqual([157000, 157000, 184000]);
+        for (const item of first.nodes) expect(item.metadata).toMatchObject({ prompt: "恢复结果", taskId: task.id, retryOf: "prior-failure" });
+        const links = generationOutputConnections([], root, first.nodes.slice(1), task.id);
+        expect(links.map((link) => link.toNodeId)).toEqual([firstTrack.id, secondTrack.id]);
+        const moved = { ...secondTrack, title: "备选", position: { x: 800, y: 120 } };
+        const selected = applyGenerationOutputPrimary(root, moved);
+        const replay = await apply([selected, firstTrack, moved]);
+        expect(replay.nodes).toHaveLength(3);
+        expect(replay.nodes[2]).toEqual(moved);
+        expect(replay.nodes[0].metadata).toMatchObject({ assetId: "audio-1", durationMs: 184000 });
+        expect(applyGenerationOutputPrimary(replay.nodes[0], firstTrack).metadata).toMatchObject({ assetId: "audio-0", durationMs: 157000 });
     });
 
     test("完成effect中的资产ID尚未加载时，定点查询并用于真实画布结果投影", async () => {

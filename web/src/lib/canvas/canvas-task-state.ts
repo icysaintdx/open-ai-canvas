@@ -86,5 +86,6 @@ export function resetGenerationTaskMetadata(metadata: CanvasNodeMetadata | undef
     delete next.generationOutputNodeIds;
     delete next.generationOutputRootId;
     delete next.generationOutputIndex;
+    delete next.generationOutputPrimaryIndex;
     return next;
 }

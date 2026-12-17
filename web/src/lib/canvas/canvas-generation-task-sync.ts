@@ -442,10 +442,10 @@ export function generationTaskOutputsApplied(node: CanvasNodeData, task: Generat
         if (count <= 1) return true;
         if (node.metadata.generationOutputCount !== count || node.metadata.generationOutputTaskId !== task.id) return false;
         const children = node.metadata.generationOutputNodeIds || [];
-        if (children.length !== count - 1) return false;
+        if (children.length !== count) return false;
         return children.every((id, offset) => {
             const child = nodes.find((item) => item.id === id);
-            const outputIndex = offset + 1;
+            const outputIndex = offset;
             const output = task.outputs?.find((item) => item.outputIndex === outputIndex);
             return Boolean(
                 child &&
@@ -484,12 +484,12 @@ async function buildGenerationTaskNodeResults(node: CanvasNodeData, task: Genera
     // 任务入参是首选口径；节点兜底只接受真实多图结果，旧任务或重试丢参时不会把单图误当图层组。
     const layered = Boolean(taskInput?.operation === "layered_generation" || taskInput?.layering?.layerCount || taskInput?.metadata?.layeredGeneration?.enabled || (node.metadata?.layeredGeneration?.enabled && images.length > 1));
     if (taskInput?.metadata?.layerDecomposition || layered) return buildImageLayerTaskResult(node, task, nodes);
-    const primaryOutputIndex = generationTaskMode(task) === "audio" && typeof node.metadata?.generationOutputPrimaryIndex === "number" ? node.metadata.generationOutputPrimaryIndex : 0;
-    const resultNode = await buildGenerationTaskNodeResult(node, task, nodes, primaryOutputIndex);
+    const resultNode = await buildGenerationTaskNodeResult(node, task, nodes);
     if (generationTaskMode(task) === "audio") {
         const count = Math.max(generationAudioOutputs(parseBackendGenerationResult(task)).length, task.outputs?.length || 0, 1);
         const additionalNodes: CanvasNodeData[] = [];
-        for (let index = 1; index < count; index += 1) {
+        if (count === 1) return { node: resultNode, additionalNodes };
+        for (let index = 0; index < count; index += 1) {
             const id = `${node.id}:task:${task.id}:audio:${index}`;
             const existing = nodes.find((item) => item.id === id);
             const sibling = await buildGenerationTaskNodeResult(
@@ -499,7 +499,7 @@ async function buildGenerationTaskNodeResults(node: CanvasNodeData, task: Genera
                           ...node,
                           id,
                           title: node.title + " · " + (index + 1),
-                          position: { x: node.position.x + index * (node.width + 32), y: node.position.y },
+                          position: { x: node.position.x + node.width + 64, y: node.position.y + index * (node.height + 48) },
                           metadata: { prompt: node.metadata?.prompt, model: node.metadata?.model, audioMode: node.metadata?.audioMode },
                       },
                 task,
@@ -520,17 +520,25 @@ async function buildGenerationTaskNodeResults(node: CanvasNodeData, task: Genera
                 },
             });
         }
+        const selected = node.metadata?.generationOutputTaskId === task.id ? node.metadata.generationOutputPrimaryIndex : undefined;
+        const primary = additionalNodes[selected ?? 0] ?? additionalNodes[0];
         return {
             node: {
                 ...resultNode,
                 metadata: {
                     ...resultNode.metadata,
+                    content: primary.metadata?.content,
+                    storageKey: primary.metadata?.storageKey,
+                    assetId: primary.metadata?.assetId,
+                    durationMs: primary.metadata?.durationMs,
+                    bytes: primary.metadata?.bytes,
+                    mimeType: primary.metadata?.mimeType,
                     generationOutputCount: count,
-                    generationOutputIndex: 0,
+                    generationOutputIndex: undefined,
                     generationOutputRootId: undefined,
                     generationOutputTaskId: task.id,
                     generationOutputNodeIds: additionalNodes.map((item) => item.id),
-                    generationOutputPrimaryIndex: primaryOutputIndex,
+                    generationOutputPrimaryIndex: primary.metadata?.generationOutputIndex,
                 },
             },
             additionalNodes,
