@@ -484,7 +484,8 @@ async function buildGenerationTaskNodeResults(node: CanvasNodeData, task: Genera
     // 任务入参是首选口径；节点兜底只接受真实多图结果，旧任务或重试丢参时不会把单图误当图层组。
     const layered = Boolean(taskInput?.operation === "layered_generation" || taskInput?.layering?.layerCount || taskInput?.metadata?.layeredGeneration?.enabled || (node.metadata?.layeredGeneration?.enabled && images.length > 1));
     if (taskInput?.metadata?.layerDecomposition || layered) return buildImageLayerTaskResult(node, task, nodes);
-    const resultNode = await buildGenerationTaskNodeResult(node, task, nodes);
+    const primaryOutputIndex = generationTaskMode(task) === "audio" && typeof node.metadata?.generationOutputPrimaryIndex === "number" ? node.metadata.generationOutputPrimaryIndex : 0;
+    const resultNode = await buildGenerationTaskNodeResult(node, task, nodes, primaryOutputIndex);
     if (generationTaskMode(task) === "audio") {
         const count = Math.max(generationAudioOutputs(parseBackendGenerationResult(task)).length, task.outputs?.length || 0, 1);
         const additionalNodes: CanvasNodeData[] = [];
@@ -529,6 +530,7 @@ async function buildGenerationTaskNodeResults(node: CanvasNodeData, task: Genera
                     generationOutputRootId: undefined,
                     generationOutputTaskId: task.id,
                     generationOutputNodeIds: additionalNodes.map((item) => item.id),
+                    generationOutputPrimaryIndex: primaryOutputIndex,
                 },
             },
             additionalNodes,

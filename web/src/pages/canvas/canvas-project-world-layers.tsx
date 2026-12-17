@@ -217,7 +217,10 @@ export const CanvasProjectWorldLayers = memo(function CanvasProjectWorldLayers(p
                         batchClosing={Boolean(node.metadata?.batchRootId && props.collapsingBatchIds.has(node.metadata.batchRootId))}
                         batchOpening={props.openingBatchIds.has(node.metadata?.batchRootId || node.id)}
                         batchRecovering={props.collapsingBatchIds.has(node.id)}
-                        batchPrimary={Boolean(node.metadata?.batchRootId && props.nodeById.get(node.metadata.batchRootId)?.metadata?.primaryImageId === node.id)}
+                        batchPrimary={Boolean(
+                            (node.metadata?.batchRootId && props.nodeById.get(node.metadata.batchRootId)?.metadata?.primaryImageId === node.id) ||
+                            (node.metadata?.generationOutputRootId && props.nodeById.get(node.metadata.generationOutputRootId)?.metadata?.generationOutputPrimaryIndex === node.metadata.generationOutputIndex),
+                        )}
                         batchMotion={props.batchMotionById.get(node.id)}
                         showImageInfo={props.showImageInfo}
                         disableMediaEffects={props.mediaEffectsDisabledNodeId === node.id}

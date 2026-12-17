@@ -634,6 +634,33 @@ export function applyBatchPrimaryImage(root: CanvasNodeData, primary: CanvasNode
     };
 }
 
+export function applyGenerationOutputPrimary(root: CanvasNodeData, primary: CanvasNodeData): CanvasNodeData {
+    const rootId = primary.metadata?.generationOutputRootId;
+    const outputIndex = primary.metadata?.generationOutputIndex;
+    if (!rootId || rootId !== root.id || typeof outputIndex !== "number") return root;
+    return {
+        ...root,
+        width: primary.width,
+        height: primary.height,
+        metadata: {
+            ...root.metadata,
+            generationOutputPrimaryIndex: outputIndex,
+            content: primary.metadata?.content,
+            storageKey: primary.metadata?.storageKey,
+            assetId: primary.metadata?.assetId,
+            status: primary.metadata?.status,
+            naturalWidth: primary.metadata?.naturalWidth,
+            naturalHeight: primary.metadata?.naturalHeight,
+            bytes: primary.metadata?.bytes,
+            mimeType: primary.metadata?.mimeType,
+            durationMs: primary.metadata?.durationMs,
+            errorDetails: primary.metadata?.errorDetails,
+            generationErrorCode: primary.metadata?.generationErrorCode,
+            failedPromptFingerprint: primary.metadata?.failedPromptFingerprint,
+        },
+    };
+}
+
 export function removeCanvasNodes(nodes: CanvasNodeData[], requestedIds: Set<string>) {
     const removedIds = new Set(requestedIds);
     nodes.forEach((node) => {

@@ -563,6 +563,7 @@ export type CanvasNodeMetadata = {
     generationOutputNodeIds?: string[];
     generationOutputRootId?: string;
     generationOutputIndex?: number;
+    generationOutputPrimaryIndex?: number;
     agentGenerationContinuation?: {
         id: string;
         taskId: string;

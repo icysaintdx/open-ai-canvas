@@ -8,7 +8,7 @@ import { FOLDER_COLLAPSED_HEIGHT, FOLDER_COLLAPSED_WIDTH, FRAME_COLLAPSED_HEIGHT
 import { buildCanvasMediaDownloadFileName, canDownloadCanvasNodeMedia, canvasMediaFileExtension, downloadImageConvertedToFormat, isCanvasMediaCompositePending, preferredImageDownloadFormat, withFileExtension } from "@/lib/canvas/canvas-media-download";
 import { resourceIdFromStorageKey, resourceFileUrl } from "@/services/api/resources";
 import { writeCanvasNodePrompt } from "@/lib/canvas/canvas-node-prompt";
-import { applyBatchPrimaryImage, applyNodeConfigPatch } from "@/lib/canvas/canvas-project-domain";
+import { applyBatchPrimaryImage, applyGenerationOutputPrimary, applyNodeConfigPatch } from "@/lib/canvas/canvas-project-domain";
 import { resetGenerationTaskMetadata } from "@/lib/canvas/canvas-project-generation";
 import { CONTENT_MODERATION_ERROR_CODE, isContentModerationError } from "@/lib/generation-error";
 import { downloadBrowserMedia, resolveBrowserMediaDownloadHref, startBrowserDownload } from "@/services/browser-download";
@@ -202,6 +202,10 @@ export function useCanvasNodeEditor({ config, canvasId, canvasTitle, domainProje
 
     const setBatchPrimary = useCallback(
         (child: CanvasNodeData) => {
+            if (child.metadata?.generationOutputRootId) {
+                setNodes((current) => current.map((node) => (node.id === child.metadata?.generationOutputRootId ? applyGenerationOutputPrimary(node, child) : node)));
+                return;
+            }
             const rootId = child.metadata?.batchRootId;
             if (!rootId || !child.metadata?.content) return;
             setNodes((current) => current.map((node) => (node.id === rootId ? applyBatchPrimaryImage(node, child) : node)));
