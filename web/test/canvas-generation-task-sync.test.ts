@@ -95,6 +95,14 @@ describe("applyGeneratedMediaResultMetadata", () => {
         expect(() => commitCanvasGenerationResult([], before, result, "task", [child])).toThrow("已删除");
         expect(() => commitCanvasGenerationResult([{ ...live, metadata: { taskId: "new-task" } }], before, result, "task", [child])).toThrow("其他生成任务");
     });
+    test("成功重试允许替换原节点上的旧失败任务", () => {
+        const before = { ...videoNode("", ""), metadata: { taskId: "retry-task", status: "loading" as const } };
+        const live = { ...before, metadata: { ...before.metadata, taskId: "failed-task", status: "error" as const, errorDetails: "旧任务失败" } };
+        const result = { ...before, metadata: { ...before.metadata, taskId: "retry-task", retryOf: "failed-task", status: "success" as const, taskStatus: "succeeded", content: "/recovered.mp3" } };
+        expect(commitCanvasGenerationResult([live], before, result, "retry-task")[0].metadata?.errorDetails).toBeUndefined();
+
+        expect(commitCanvasGenerationResult([live], before, result, "retry-task")[0].metadata).toMatchObject({ taskId: "retry-task", retryOf: "failed-task", status: "success" });
+    });
     test("明确指定的节点已删除时不能根据 taskId 误更新其他节点", async () => {
         const other = { ...videoNode("asset", "video:key"), metadata: { taskId: "task" } };
         const applied = await applyGenerationTaskResultToNodes([other], { id: "task", type: "canvas_video", status: "succeeded", prompt: "", attempts: 1, createdAt: "", updatedAt: "" }, "deleted-node");

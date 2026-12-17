@@ -1,5 +1,5 @@
 import { recordCommittedMediaVersion } from "@/lib/canvas/canvas-media-versions";
-import type { CanvasNodeData, CanvasNodeMetadata } from "@/types/canvas";
+import type { CanvasConnection, CanvasNodeData, CanvasNodeMetadata } from "@/types/canvas";
 
 const completedTaskObservationKeys = [
     "status",
@@ -11,8 +11,15 @@ const completedTaskObservationKeys = [
     "taskStartedAt",
     "taskCompletedAt",
     "taskDurationMs",
+    "taskErrorCode",
+    "taskProvider",
+    "taskClientOperationId",
+    "retryOf",
+    "attemptGroupId",
     "taskCreatedAt",
     "taskUpdatedAt",
+    "taskOfficialStatus",
+    "taskReceiptRecorded",
     "errorDetails",
     "generationErrorCode",
     "failedPromptFingerprint",
@@ -31,10 +38,36 @@ function completedResultSupersedesDurableTask(result: CanvasNodeData, saved: Can
     const savedTaskId = durableGenerationTaskId(saved);
     if (savedTaskId === taskId) return true;
     if (!savedTaskId) return false;
+    if (saved.metadata?.taskId === savedTaskId && saved.metadata.status === "error" && result.metadata?.retryOf === savedTaskId) return true;
     // A completed result may replace a task binding that only reached local UI state.
     // The superseded task must already be present in this node's result history;
     // a result for another task cannot claim a newer durable binding that it never produced.
     return Boolean(result.metadata?.mediaVersions?.some((version) => version.generation?.taskId === savedTaskId));
+}
+
+export function generationOutputConnections(connections: CanvasConnection[], root: CanvasNodeData, children: CanvasNodeData[], taskId: string) {
+    const prefix = `generation-output:${encodeURIComponent(taskId)}:${encodeURIComponent(root.id)}:`;
+    if (!children.length) return connections;
+    const retained = connections.filter((connection) => !connection.id.startsWith(prefix));
+    const generated = children
+        .filter((child) => child.metadata?.generationOutputRootId === root.id && child.metadata.generationOutputTaskId === taskId)
+        .map((child) => ({
+            id: `${prefix}${child.metadata!.generationOutputIndex}`,
+            fromNodeId: root.id,
+            toNodeId: child.id,
+            relation: "generation-output" as const,
+        }))
+        .sort((left, right) => Number(left.id.slice(prefix.length)) - Number(right.id.slice(prefix.length)));
+    const existing = connections.filter((connection) => connection.id.startsWith(prefix)).sort((left, right) => Number(left.id.slice(prefix.length)) - Number(right.id.slice(prefix.length)));
+    if (
+        existing.length === generated.length &&
+        generated.every((connection, index) => {
+            const current = existing[index];
+            return current?.id === connection.id && current.fromNodeId === connection.fromNodeId && current.toNodeId === connection.toNodeId && current.relation === connection.relation;
+        })
+    )
+        return connections;
+    return [...retained, ...generated];
 }
 
 export function completedGenerationObservationBase(baseNodes: CanvasNodeData[], resultNodes: CanvasNodeData[], durableNodes: CanvasNodeData[], taskId: string, effectKey: string): CanvasNodeData[] {
@@ -64,14 +97,23 @@ export function completedGenerationObservationBase(baseNodes: CanvasNodeData[], 
 export function commitCanvasGenerationResult(current: CanvasNodeData[], before: CanvasNodeData, result: CanvasNodeData, taskId: string, additionalNodes: CanvasNodeData[] = []): CanvasNodeData[] {
     const live = current.find((node) => node.id === before.id);
     if (!live) throw new Error("生成结果对应节点已删除，结果仍保留在任务中心");
-    if (result.id !== before.id || (live.metadata?.taskId && live.metadata.taskId !== taskId) || (before.metadata?.taskId && !live.metadata?.taskId)) {
+    const liveTaskId = live.metadata?.taskId;
+    const replacesTask =
+        liveTaskId && liveTaskId !== taskId && live.metadata?.status === "error" && result.metadata?.taskId === taskId && result.metadata.status === "success" && result.metadata.taskStatus === "succeeded" && result.metadata.retryOf === liveTaskId;
+    if (result.id !== before.id || (liveTaskId && liveTaskId !== taskId && !replacesTask) || (before.metadata?.taskId && !live.metadata?.taskId)) {
         throw new Error("节点已绑定其他生成任务，旧任务结果不能覆盖当前节点");
     }
     const metadata: CanvasNodeMetadata = { ...live.metadata };
-    for (const key of new Set([...Object.keys(before.metadata || {}), ...Object.keys(result.metadata || {})]) as Set<keyof CanvasNodeMetadata>) {
+    for (const key of new Set([...Object.keys(before.metadata || {}), ...Object.keys(result.metadata || {}), ...(replacesTask ? completedTaskObservationKeys : [])]) as Set<keyof CanvasNodeMetadata>) {
+        if (replacesTask && (completedTaskObservationKeys as readonly string[]).includes(key)) {
+            if (Object.prototype.hasOwnProperty.call(result.metadata || {}, key)) Object.assign(metadata, { [key]: result.metadata?.[key] });
+            else delete metadata[key];
+            continue;
+        }
         if (key === "manualTitle" || JSON.stringify(before.metadata?.[key]) === JSON.stringify(result.metadata?.[key])) continue;
         Object.assign(metadata, { [key]: result.metadata?.[key] });
     }
+    if (replacesTask) metadata.taskId = taskId;
     const geometryChanged = live.width !== before.width || live.height !== before.height || live.metadata?.manualSize || live.metadata?.locked || live.metadata?.freeResize;
     const moved = live.position.x !== before.position.x || live.position.y !== before.position.y;
     const merged: CanvasNodeData = {

@@ -638,6 +638,8 @@ function CanvasViewportPage() {
             projectLoaded,
             nodes,
             nodesRef,
+            connectionsRef,
+            setConnections,
             setNodes,
         });
 
@@ -1144,9 +1146,7 @@ function CanvasViewportPage() {
                 void message.info("当前空间尚未开放自动延伸，请切换到个人空间后使用");
                 return;
             }
-            const textModel = effectiveConfig.textModels.includes(effectiveConfig.textModel)
-                ? effectiveConfig.textModel
-                : effectiveConfig.textModels[0] || "";
+            const textModel = effectiveConfig.textModels.includes(effectiveConfig.textModel) ? effectiveConfig.textModel : effectiveConfig.textModels[0] || "";
             if (!textModel) {
                 message.error("还没有可用的文本模型，请先在后台「供给与能力」里启用 DeepSeek 等文本模型");
                 return;
@@ -1181,16 +1181,14 @@ function CanvasViewportPage() {
                 y: (size.height / 2 - viewport.y) / Math.max(0.01, viewport.k),
             };
             const selectedId = Array.from(selectedNodeIdsRef.current)[0];
-            const anchor = request.source === "continue"
-                ? currentNodes.find((node) => node.id === selectedId)
-                    || [...currentNodes].sort((left, right) => right.position.x - left.position.x)[0]
-                : undefined;
-            const origin = request.source === "continue" && currentNodes.length
-                ? {
-                      x: Math.max(...currentNodes.map((node) => node.position.x + node.width)) + 320,
-                      y: currentNodes.reduce((sum, node) => sum + node.position.y + node.height / 2, 0) / currentNodes.length,
-                  }
-                : center;
+            const anchor = request.source === "continue" ? currentNodes.find((node) => node.id === selectedId) || [...currentNodes].sort((left, right) => right.position.x - left.position.x)[0] : undefined;
+            const origin =
+                request.source === "continue" && currentNodes.length
+                    ? {
+                          x: Math.max(...currentNodes.map((node) => node.position.x + node.width)) + 320,
+                          y: currentNodes.reduce((sum, node) => sum + node.position.y + node.height / 2, 0) / currentNodes.length,
+                      }
+                    : center;
             const count = applyAutoExtendPlan(plan, origin, anchor?.id);
             if (!count) {
                 message.error("没有生成可落地的节点，请换一句更具体的设定重试");
@@ -3741,7 +3739,9 @@ function CanvasViewportPage() {
                                 onDelete={(node) => deleteNodes(new Set([node.id]))}
                             />
 
-                            {isMiniMapOpen && !focusMode ? <Minimap nodes={nodes} selectedNodeIds={selectedNodeIds} viewport={viewport} viewportSize={size} canvasContainerRef={containerRef} onViewportPreviewChange={previewViewport} onViewportChange={handleViewportChange} /> : null}
+                            {isMiniMapOpen && !focusMode ? (
+                                <Minimap nodes={nodes} selectedNodeIds={selectedNodeIds} viewport={viewport} viewportSize={size} canvasContainerRef={containerRef} onViewportPreviewChange={previewViewport} onViewportChange={handleViewportChange} />
+                            ) : null}
 
                             {!focusMode ? (
                                 <CanvasOverlayLayerContainer

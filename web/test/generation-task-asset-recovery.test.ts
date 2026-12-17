@@ -102,7 +102,7 @@ describe("已完成生成资产恢复", () => {
             return { config, headers: {}, status: 200, statusText: "OK", data: { code: 0, data: { items: [{ access: { url, delivery: "origin" } }] }, msg: "ok" } };
         };
         const audios = [157000, 184000].map((durationMs, index) => ({ durationMs, storageKey: "resource:track-" + index, dataUrl: "/track-" + index + ".mp3" }));
-        const audioTask = { ...task, type: "canvas_audio", outputs: undefined };
+        const audioTask = { ...task, type: "canvas_audio", outputs: undefined, inputJson: JSON.stringify({ metadata: { nodeId: "root", retryOf: "prior-failure" } }) };
         expect(projectGenerationTaskResult(audioTask, { audio: audios[0] }).outputs).toHaveLength(1);
         const projected = projectGenerationTaskResult(audioTask, { audio: audios[0], audios });
         expect(projected.outputs?.map((item) => item.providerArtifactRef)).toEqual(["resource:track-0", "resource:track-1"]);
@@ -114,6 +114,10 @@ describe("已完成生成资产恢复", () => {
         const first = await apply([node]);
         expect(first.nodes.map((item) => item.metadata?.assetId)).toEqual(["audio-0", "audio-1"]);
         expect(first.nodes.map((item) => item.metadata?.durationMs)).toEqual([157000, 184000]);
+        expect(first.nodes.map((item) => item.metadata?.prompt)).toEqual(["恢复结果", "恢复结果"]);
+        expect(first.nodes.map((item) => item.metadata?.taskId)).toEqual([task.id, task.id]);
+        expect(first.nodes.map((item) => item.metadata?.retryOf)).toEqual(["prior-failure", "prior-failure"]);
+        expect(first.nodes[1]).toMatchObject({ id: "root:task:task-recovery:audio:1", metadata: { generationOutputRootId: "root", generationOutputTaskId: task.id, generationOutputIndex: 1 } });
         const moved = { ...first.nodes[1], title: "备选", position: { x: 800, y: 120 } };
         expect((await apply([first.nodes[0], moved])).nodes[1]).toEqual(moved);
         expect((await apply(first.nodes)).nodes).toHaveLength(2);

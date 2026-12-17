@@ -478,7 +478,7 @@ function buildCanvasResourceInputResolver(nodes: CanvasNodeData[], connections: 
         const source = nodeById.get(connection.fromNodeId);
         const target = nodeById.get(connection.toNodeId);
         if (!source || !target) continue;
-        if (isResourceNode(source) && target.metadata?.batchRootId !== source.id) {
+        if (connection.relation !== "generation-output" && isResourceNode(source) && target.metadata?.batchRootId !== source.id) {
             const inputs = resourceInputsByTargetId.get(target.id) || [];
             inputs.push(source);
             resourceInputsByTargetId.set(target.id, inputs);
@@ -548,7 +548,7 @@ export function collectUpstreamVideoNodes(nodeId: string, nodes: CanvasNodeData[
  */
 export function getContextResourceNodes(nodeId: string, nodes: CanvasNodeData[], connections: CanvasConnection[]) {
     return connections
-        .filter((connection) => connection.toNodeId === nodeId)
+        .filter((connection) => connection.toNodeId === nodeId && connection.relation !== "generation-output")
         .map((connection) => nodes.find((node) => node.id === connection.fromNodeId))
         .filter((node): node is CanvasNodeData => Boolean(node && isResourceNode(node)));
 }

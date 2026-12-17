@@ -34,6 +34,9 @@ export function generationTaskInput(task: GenerationTask) {
             layering?: { layerCount?: number; layerDescriptions?: string[] };
             metadata?: {
                 nodeId?: string;
+                retryOf?: string;
+                attemptGroupId?: string;
+                clientOperationId?: string;
                 sourceNodeId?: string;
                 domainProjectId?: string;
                 layerDecomposition?: boolean;
@@ -420,9 +423,9 @@ export async function applyMaterializedGenerationTaskResultToNodes(nodes: Canvas
 
 export function generationTaskOutputsApplied(node: CanvasNodeData, task: GenerationTask, nodes: CanvasNodeData[] = [node]) {
     if (batchOutputResultPending(node.metadata)) return false;
+    const assets = useAssetStore.getState().assets;
+    const hasBoundAsset = (item: CanvasNodeData) => Boolean(item.metadata?.assetId && findCanvasNodeAsset(assets, item, task.projectId || "")?.id === item.metadata.assetId);
     if (generationTaskMode(task) !== "text") {
-        const assets = useAssetStore.getState().assets;
-        const hasBoundAsset = (item: CanvasNodeData) => Boolean(item.metadata?.assetId && findCanvasNodeAsset(assets, item, task.projectId || "")?.id === item.metadata.assetId);
         if (!hasBoundAsset(node)) return false;
         if (
             node.metadata?.batchChildIds?.some((id) => {
@@ -435,8 +438,28 @@ export function generationTaskOutputsApplied(node: CanvasNodeData, task: Generat
     if (node.metadata?.layerExtraction?.extractionTaskId === task.id && node.metadata.content) return true;
     if (node.metadata?.taskId !== task.id || node.metadata.status !== "success" || !node.metadata.content) return false;
     if (generationTaskMode(task) === "audio") {
-        const count = task.resultJson ? generationAudioOutputs(parseBackendGenerationResult(task)).length : task.outputs?.length || 1;
-        return count <= 1 || node.metadata.generationOutputCount === count;
+        const count = Math.max(task.resultJson ? generationAudioOutputs(parseBackendGenerationResult(task)).length : 0, task.outputs?.length || 0, 1);
+        if (count <= 1) return true;
+        if (node.metadata.generationOutputCount !== count || node.metadata.generationOutputTaskId !== task.id) return false;
+        const children = node.metadata.generationOutputNodeIds || [];
+        if (children.length !== count - 1) return false;
+        return children.every((id, offset) => {
+            const child = nodes.find((item) => item.id === id);
+            const outputIndex = offset + 1;
+            const output = task.outputs?.find((item) => item.outputIndex === outputIndex);
+            return Boolean(
+                child &&
+                child.metadata?.generationOutputRootId === node.id &&
+                child.metadata.generationOutputTaskId === task.id &&
+                child.metadata.generationOutputIndex === outputIndex &&
+                child.metadata.taskId === task.id &&
+                child.metadata.status === "success" &&
+                child.metadata.content &&
+                child.metadata.assetId &&
+                (!output?.materializedAssetId || child.metadata.assetId === output.materializedAssetId) &&
+                hasBoundAsset(child),
+            );
+        });
     }
     if (generationTaskMode(task) !== "image") return true;
     const count = parseBackendGenerationResult(task).images?.length || 1;
@@ -463,20 +486,53 @@ async function buildGenerationTaskNodeResults(node: CanvasNodeData, task: Genera
     if (taskInput?.metadata?.layerDecomposition || layered) return buildImageLayerTaskResult(node, task, nodes);
     const resultNode = await buildGenerationTaskNodeResult(node, task, nodes);
     if (generationTaskMode(task) === "audio") {
-        const count = generationAudioOutputs(parseBackendGenerationResult(task)).length;
+        const count = Math.max(generationAudioOutputs(parseBackendGenerationResult(task)).length, task.outputs?.length || 0, 1);
         const additionalNodes: CanvasNodeData[] = [];
         for (let index = 1; index < count; index += 1) {
             const id = `${node.id}:task:${task.id}:audio:${index}`;
-            if (nodes.some((item) => item.id === id)) continue;
+            const existing = nodes.find((item) => item.id === id);
             const sibling = await buildGenerationTaskNodeResult(
-                { ...node, id, title: node.title + " · " + (index + 1), position: { x: node.position.x + index * (node.width + 32), y: node.position.y }, metadata: { prompt: node.metadata?.prompt } },
+                existing
+                    ? { ...node, ...existing, id, title: existing.title, position: existing.position, width: existing.width, height: existing.height }
+                    : {
+                          ...node,
+                          id,
+                          title: node.title + " · " + (index + 1),
+                          position: { x: node.position.x + index * (node.width + 32), y: node.position.y },
+                          metadata: { prompt: node.metadata?.prompt, model: node.metadata?.model, audioMode: node.metadata?.audioMode },
+                      },
                 task,
                 nodes,
                 index,
             );
-            additionalNodes.push({ ...sibling, metadata: { ...sibling.metadata, assetId: task.outputs?.find((item) => item.outputIndex === index)?.materializedAssetId } });
+            additionalNodes.push({
+                ...sibling,
+                ...(existing ? { title: existing.title, position: existing.position, width: existing.width, height: existing.height } : {}),
+                metadata: {
+                    ...sibling.metadata,
+                    prompt: node.metadata?.prompt || task.prompt,
+                    assetId: task.outputs?.find((item) => item.outputIndex === index)?.materializedAssetId,
+                    generationOutputTaskId: task.id,
+                    generationOutputRootId: node.id,
+                    generationOutputIndex: index,
+                    generationOutputCount: count,
+                },
+            });
         }
-        return { node: { ...resultNode, metadata: { ...resultNode.metadata, generationOutputCount: count } }, additionalNodes };
+        return {
+            node: {
+                ...resultNode,
+                metadata: {
+                    ...resultNode.metadata,
+                    generationOutputCount: count,
+                    generationOutputIndex: 0,
+                    generationOutputRootId: undefined,
+                    generationOutputTaskId: task.id,
+                    generationOutputNodeIds: additionalNodes.map((item) => item.id),
+                },
+            },
+            additionalNodes,
+        };
     }
     if (images.length <= 1) return { node: resultNode, additionalNodes: [] as CanvasNodeData[] };
     const children: CanvasNodeData[] = [];
@@ -747,6 +803,11 @@ export async function syncGenerationTaskToCanvasStore(task: GenerationTask) {
                     return useCanvasStore.getState().projects.find((item) => item.id === project.id)?.nodes || [];
                 },
             };
+            const connectionsRef = {
+                get current() {
+                    return useCanvasStore.getState().projects.find((item) => item.id === project.id)?.connections || [];
+                },
+            };
             const apply = async ({ task: materialized, output, effectKey, signal }: { task: GenerationTask; output: GenerationTaskOutput; effectKey: string; signal?: AbortSignal }) => {
                 await applyCanvasGenerationTaskNodeEffect({
                     projectId: project.id,
@@ -756,7 +817,9 @@ export async function syncGenerationTaskToCanvasStore(task: GenerationTask) {
                     effectKey,
                     signal,
                     nodesRef,
+                    connectionsRef,
                     setNodes: (update) => useCanvasStore.getState().updateProject(project.id, { nodes: typeof update === "function" ? update(nodesRef.current) : update }),
+                    setConnections: (update) => useCanvasStore.getState().updateProject(project.id, { connections: typeof update === "function" ? update(connectionsRef.current) : update }),
                 });
             };
             const materialized = await consumeGenerationTaskNode(task, node.id, 0, apply, { signal, managed: true });
@@ -783,13 +846,21 @@ function findGenerationTaskNode(nodes: CanvasNodeData[], task: GenerationTask, t
 }
 
 function completedTaskMetadata(task: GenerationTask): CanvasNodeMetadata {
+    const input = generationTaskInput(task)?.metadata;
     return {
         taskId: task.id,
+        taskClientOperationId: task.clientOperationId || input?.clientOperationId,
+        retryOf: task.retryOf || input?.retryOf,
+        attemptGroupId: task.attemptGroupId || input?.attemptGroupId,
         taskStatus: task.status,
         taskProgress: typeof task.progress === "number" && Number.isFinite(task.progress) ? Math.max(0, Math.min(100, Math.round(task.progress))) : 100,
         taskStage: task.stage,
         taskMediaStage: task.mediaStage,
         taskCanRecoverMedia: task.canRecoverMedia,
+        taskProvider: task.provider,
+        taskErrorCode: task.errorCode,
+        taskOfficialStatus: task.officialStatus,
+        taskReceiptRecorded: task.receiptRecorded,
         taskStartedAt: task.startedAt,
         taskCompletedAt: task.completedAt,
         taskDurationMs: task.startedAt && task.completedAt ? Math.max(0, Date.parse(task.completedAt) - Date.parse(task.startedAt)) : undefined,

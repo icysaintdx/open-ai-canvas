@@ -559,6 +559,10 @@ export type CanvasNodeMetadata = {
     taskUpdatedAt?: string;
     generationEffectKeys?: string[];
     generationOutputCount?: number;
+    generationOutputTaskId?: string;
+    generationOutputNodeIds?: string[];
+    generationOutputRootId?: string;
+    generationOutputIndex?: number;
     agentGenerationContinuation?: {
         id: string;
         taskId: string;
@@ -727,7 +731,7 @@ export type CanvasConnection = {
     toHandleId?: string;
     fromAnchorRatio?: number;
     toAnchorRatio?: number;
-    relation?: "storyboard-output" | "storyboard-asset-reference" | "batch-output" | "batch-input";
+    relation?: "storyboard-output" | "storyboard-asset-reference" | "batch-output" | "batch-input" | "generation-output";
     storyboardRowId?: string;
 };
 

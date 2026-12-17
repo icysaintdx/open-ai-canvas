@@ -10,7 +10,7 @@ import { canvasTaskBindingStatus, isInterruptedCanvasPreparation, markCanvasTask
 import { applyCanvasGenerationTaskNodeEffect, CanvasGenerationDurableAckError, isCanvasGenerationDurableAckError } from "@/services/canvas-generation-consumer";
 import { consumeGenerationTaskNode, ensureCanvasNodeAsset, isGenerationOutputAssetDeletedError, retryCanvasAssetSyncAfterRateLimit, subscribeCanvasProjectAssetLinkFailures } from "@/services/project-asset-sync";
 import { listGenerationTasks, listTaskLogs, queryGenerationTask, recoverMissingVideoResult, subscribeGenerationTasks, type GenerationTask, type TaskLog } from "@/services/api/task-center";
-import { CanvasNodeType, type CanvasNodeData } from "@/types/canvas";
+import { CanvasNodeType, type CanvasConnection, type CanvasNodeData } from "@/types/canvas";
 import { useCanvasStore } from "@/stores/canvas/use-canvas-store";
 import { cinematicStoryboardColumns, storyboardRowsFromTask } from "@/lib/canvas/canvas-project-domain";
 import { generationTaskMetadata } from "@/lib/canvas/canvas-project-generation";
@@ -34,6 +34,8 @@ type UseCanvasGenerationOptions = {
     projectLoaded: boolean;
     nodes: CanvasNodeData[];
     nodesRef: { current: CanvasNodeData[] };
+    connectionsRef: { current: CanvasConnection[] };
+    setConnections: Dispatch<SetStateAction<CanvasConnection[]>>;
     setNodes: Dispatch<SetStateAction<CanvasNodeData[]>>;
 };
 
@@ -213,7 +215,7 @@ export async function recoverCanvasGenerationTaskNode(input: {
     }
 }
 
-export function useCanvasGeneration({ projectId, domainProjectId, projectLoaded, nodes, nodesRef, setNodes }: UseCanvasGenerationOptions) {
+export function useCanvasGeneration({ projectId, domainProjectId, projectLoaded, nodes, nodesRef, connectionsRef, setConnections, setNodes }: UseCanvasGenerationOptions) {
     const { message } = App.useApp();
     const queryClient = useQueryClient();
     const generationRequestsRef = useRef(new Map<string, CanvasGenerationRequest>());
@@ -362,7 +364,9 @@ export function useCanvasGeneration({ projectId, domainProjectId, projectLoaded,
                                 effectKey,
                                 signal,
                                 nodesRef,
+                                connectionsRef,
                                 setNodes,
+                                setConnections,
                             });
                             applyingResult = false;
                         },
@@ -375,7 +379,7 @@ export function useCanvasGeneration({ projectId, domainProjectId, projectLoaded,
                         const output = materialized.outputs?.find((item) => item.outputIndex === 0);
                         if (!output) throw new Error(translate("canvasPage.taskRecovery.noOutput"));
                         applyingResult = true;
-                        await applyCanvasGenerationTaskNodeEffect({ projectId, nodeId, task: materialized, output, effectKey: attachNodeEffectKey(task.id, nodeId, 0), signal, nodesRef, setNodes });
+                        await applyCanvasGenerationTaskNodeEffect({ projectId, nodeId, task: materialized, output, effectKey: attachNodeEffectKey(task.id, nodeId, 0), signal, nodesRef, connectionsRef, setNodes, setConnections });
                         applyingResult = false;
                     }
                 });
@@ -407,7 +411,7 @@ export function useCanvasGeneration({ projectId, domainProjectId, projectLoaded,
                 throw failure;
             }
         },
-        [nodesRef, projectId, setNodes],
+        [connectionsRef, nodesRef, projectId, setConnections, setNodes],
     );
 
     const observeSubscribedGenerationTask = useCallback(

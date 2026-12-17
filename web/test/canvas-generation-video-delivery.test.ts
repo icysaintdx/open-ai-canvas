@@ -111,6 +111,10 @@ describe("生成视频交付", () => {
                 effectKey: "attach-node:video-task:video-node:0",
                 signal: controller.signal,
                 nodesRef: { current: [node] },
+                connectionsRef: { current: [] },
+                setConnections: () => {
+                    throw new Error("unexpected connection");
+                },
                 setNodes: () => {
                     publications += 1;
                 },

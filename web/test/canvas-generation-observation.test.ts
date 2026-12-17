@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { completedGenerationObservationBase } from "@/lib/canvas/canvas-generation-result";
+import { completedGenerationObservationBase, generationOutputConnections } from "@/lib/canvas/canvas-generation-result";
 import { parseCanvasStorageDocument, rebaseCanvasProjects } from "@/lib/canvas/canvas-storage-revision";
 import type { CanvasProject } from "@/stores/canvas/use-canvas-store";
 import { CanvasNodeType, type CanvasNodeData } from "@/types/canvas";
@@ -109,6 +109,53 @@ test("a completed successor replaces a lagging durable task binding recorded in 
         content: "generated",
         currentMediaVersionId: "v2",
     });
+});
+
+test("a successful retry replaces the prior failed task state", () => {
+    const retryBaseline = { ...base, metadata: { ...base.metadata, taskId: "retry-task", status: "loading" as const } };
+    const retryResult = {
+        ...retryBaseline,
+        metadata: {
+            ...retryBaseline.metadata,
+            taskId: "retry-task",
+            retryOf: "failed-task",
+            status: "success" as const,
+            taskStatus: "succeeded" as const,
+            taskStage: undefined,
+            errorDetails: undefined,
+            content: "retry-result",
+            generationEffectKeys: ["effect"],
+        },
+    };
+    const failedDurable = { ...saved, metadata: { ...saved.metadata, taskId: "failed-task" } };
+    const durableDocument = parseCanvasStorageDocument(null, [project([failedDurable])]);
+    const observationBase = completedGenerationObservationBase([retryBaseline], [retryResult], [failedDurable], "retry-task", "effect");
+    const merged = rebaseCanvasProjects({
+        document: durableDocument,
+        baseRevision: 1,
+        baseProjects: [project(observationBase)],
+        localProjects: [project([retryResult])],
+    });
+
+    expect(merged.conflicts).toHaveLength(0);
+    expect(merged.document.state.projects[0].nodes[0].metadata).toMatchObject({ taskId: "retry-task", retryOf: "failed-task", status: "success", taskStatus: "succeeded", content: "retry-result" });
+    expect(merged.document.state.projects[0].nodes[0].metadata?.taskStage).toBeUndefined();
+    expect(merged.document.state.projects[0].nodes[0].metadata?.errorDetails).toBeUndefined();
+});
+
+test("generated audio outputs have one stable, idempotent visual connection", () => {
+    const root: CanvasNodeData = { ...base, id: "audio-root", type: CanvasNodeType.Audio };
+    const child: CanvasNodeData = {
+        ...root,
+        id: "audio-child",
+        metadata: { generationOutputRootId: root.id, generationOutputTaskId: "task", generationOutputIndex: 1 },
+    };
+    const manual = { id: "manual-edge", fromNodeId: "other", toNodeId: root.id };
+    const connections = generationOutputConnections([manual], root, [child], "task");
+
+    expect(connections).toHaveLength(2);
+    expect(connections[1]).toMatchObject({ fromNodeId: root.id, toNodeId: child.id, relation: "generation-output" });
+    expect(generationOutputConnections(connections, root, [child], "task")).toEqual(connections);
 });
 
 test("actual media and prompt conflicts still prevent a clean rebase", () => {
