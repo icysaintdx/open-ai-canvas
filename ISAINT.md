@@ -164,11 +164,20 @@ bun run build
 
 ### 部署
 
+前端必须通过 `scripts/deploy-web.sh` 部署（不能直接裸 rsync `--delete`，否则会清空 `remote-images` 缓存，且提示词库外链不会自动本地化）：
+
 ```bash
-rsync -a --delete web/dist/ /opt/yingce/web/
+# 先在本地把 web/dist 传到服务器 /opt/yingce/web-staging，例如：
+#   tar -czf dist.tar.gz -C web dist
+#   scp dist.tar.gz root@ai1.isaint.cc:/tmp/
+#   ssh root@ai1.isaint.cc 'rm -rf /opt/yingce/web-staging && mkdir -p /opt/yingce/web-staging && tar -xzf /tmp/dist.tar.gz -C /opt/yingce/web-staging --strip-components=1'
+# 服务器上执行（脚本会保留 remote-images 缓存，并自动执行 localize-remote-images.py）：
+bash scripts/deploy-web.sh /opt/yingce/web-staging
 install -m 0755 yingce-server /opt/yingce/backend/yingce-server
 systemctl restart yingce
 ```
+
+服务器常驻副本：`/opt/yingce/backups/deploy-web.sh`、`/opt/yingce/backups/localize-remote-images.py`（cron 每 15 分钟兜底重跑外链本地化）。
 
 Nginx、systemd 模板和 OHLao 脚本在 `D:\isaint-platform\deploy`、`D:\isaint-platform\glue`。
 
