@@ -1,5 +1,5 @@
 import { App, Button } from "antd";
-import { ArrowLeft, Boxes, Bug, Cloud, Inbox, MessageSquareText, RadioTower, ShieldCheck, SlidersHorizontal, UserRound, Workflow, BookMarked } from "lucide-react";
+import { ArrowLeft, Boxes, Bug, Cable, Cloud, Inbox, MessageSquareText, RadioTower, ShieldCheck, SlidersHorizontal, UserRound, Workflow, BookMarked } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { lazy, Suspense, useEffect, useMemo, useRef, type ReactNode } from "react";
 import { useNavigate, useSearchParams } from "react-router";
@@ -21,12 +21,13 @@ import { usePluginStore } from "@/stores/use-plugin-store";
 import { ProfilePane } from "./profile-pane";
 import { FeedbackInboxPane } from "./feedback-inbox-pane";
 import { ArkAssetsPane } from "./ark-assets-pane";
+import { ExternalAgentPane } from "./external-agent-pane";
 import { PreferencesPane } from "./preferences-pane";
 import { arkPortraitOverviewQueryKey, getArkPortraitOverview } from "@/services/api/ark-portraits";
 import { getUserOSSSetting, type UserOSSSetting } from "@/services/api/resources";
 import "./settings-page.css";
 
-type ConfigSectionKey = "profile" | "channels" | "models" | "runninghub" | "preferences" | "prompts" | "agent-memory" | "storage" | "ark-assets" | "diagnostics" | "feedbacks";
+type ConfigSectionKey = "profile" | "channels" | "models" | "runninghub" | "preferences" | "prompts" | "agent-memory" | "storage" | "ark-assets" | "canvas-mcp" | "diagnostics" | "feedbacks";
 type ConfigSectionGroup = "general" | "creation" | "integrations" | "support";
 
 const configSectionGroups: ConfigSectionGroup[] = ["general", "creation", "integrations", "support"];
@@ -42,6 +43,7 @@ const configSections: Array<{ key: ConfigSectionKey; group: ConfigSectionGroup; 
     { key: "prompts", group: "creation", icon: <MessageSquareText className="size-4" /> },
     { key: "agent-memory", group: "creation", icon: <BookMarked className="size-4" /> },
     { key: "channels", group: "integrations", icon: <RadioTower className="size-4" /> },
+    { key: "canvas-mcp", group: "integrations", icon: <Cable className="size-4" /> },
     { key: "runninghub", group: "integrations", icon: <Workflow className="size-4" /> },
     { key: "storage", group: "integrations", icon: <Cloud className="size-4" /> },
     { key: "ark-assets", group: "integrations", icon: <ShieldCheck className="size-4" /> },
@@ -232,6 +234,11 @@ export default function SettingsPage() {
         "ark-assets": (
             <SettingsPane>
                 <ArkAssetsPane />
+            </SettingsPane>
+        ),
+        "canvas-mcp": (
+            <SettingsPane>
+                <ExternalAgentPane />
             </SettingsPane>
         ),
         feedbacks: (

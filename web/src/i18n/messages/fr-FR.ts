@@ -295,6 +295,7 @@ export const frFR: Messages = {
             prompts: { label: "Préférences de prompts", description: "Personnaliser les modèles par tâche" },
             "agent-memory": { label: "Mémoire de l'Agent", description: "Approuver, ajouter, exporter, importer, compacter" },
             "ark-assets": { label: "Bibliothèque Ark", description: "Vérification de personnes et groupes de ressources" },
+            "canvas-mcp": { label: "Agents externes", description: "Canvas MCP, jetons API et pont local" },
             storage: { label: "Mon stockage objet", description: "Gérer le stockage multimédia personnel" },
             diagnostics: { label: "Diagnostic", description: "Exporter les journaux pour le dépannage" },
             feedbacks: { label: "Mes retours", description: "Problèmes, suggestions et réponses officielles" },

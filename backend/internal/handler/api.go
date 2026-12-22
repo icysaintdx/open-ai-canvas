@@ -10,10 +10,15 @@ import (
 
 // RegisterCanvasAPI 注册当前公开 HTTP API。main 把它挂在 /api。前后端一起发布，不做路径版本前缀。
 func RegisterCanvasAPI(api *gin.RouterGroup, svc *service.Service) {
+	// 外部 Agent 的个人 API Token 必须先于只读守卫与其他鉴权中间件挂载，
+	// 这样只读守卫和现有 currentUser 都能识别 Bearer Token。
+	api.Use(CanvasAPITokenMiddleware(svc))
 	// 必须先于所有业务路由挂载；Gin 只把中间件应用到之后注册的路由。
 	api.Use(StorageReadOnlyGuard(svc))
 	api.Use(IdempotencyMiddleware(svc))
 	RegisterOpenAPIRoutes(api)
+	RegisterCanvasAPITokenRoutes(api, svc)
+	RegisterExternalMCPRoutes(api, svc)
 	RegisterAuthRoutes(api, svc)
 	RegisterAppearanceRoutes(api, svc)
 	RegisterFeatureAvailabilityRoutes(api, svc)
