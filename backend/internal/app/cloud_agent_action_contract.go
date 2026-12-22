@@ -32,7 +32,7 @@ func cloudAgentActionContractFor(prompt string, page *CloudAgentPageContext) clo
 }
 
 func cloudAgentActionContractQuestion(text string) bool {
-	for _, marker := range []string{"能不能", "可不可以", "可以吗", "能否", "可否", "是否", "怎么", "如何", "为什么", "什么是", "了解", "介绍", "建议", "想法", "方向"} {
+	for _, marker := range []string{"能不能", "可不可以", "可以吗", "能否", "可否", "是否", "怎么", "如何", "为什么", "什么是", "什么意思", "啥意思", "怎么回事", "咋回事", "了解", "介绍", "建议", "想法", "方向"} {
 		if strings.Contains(text, marker) {
 			return true
 		}
@@ -64,17 +64,44 @@ func cloudAgentActionContractDirectDramaCreate(text string) bool {
 	if !strings.Contains(text, "短剧") {
 		return false
 	}
-	if strings.Contains(text, "做成短剧") || strings.Contains(text, "导入短剧") || strings.Contains(text, "生成短剧") {
-		return true
+	for _, marker := range []string{"做成短剧", "导入短剧", "生成短剧", "创建", "新建", "建立"} {
+		if strings.Contains(text, marker) {
+			return true
+		}
 	}
-	return strings.ContainsAny(text, "创建新建建立") && strings.Contains(text, "短剧")
+	return false
 }
 
 func cloudAgentActionContractDirectEpisodeCreate(text string) bool {
-	if !strings.ContainsAny(text, "新增添加新建增加写入加") || (!strings.Contains(text, "集") && !strings.Contains(text, "章")) {
-		return false
+	runes := []rune(text)
+	// 只匹配明确的“创建分镜集/章”动作词组，并且要求动词之后同一短句里出现“集/章”。
+	// 不能用 strings.ContainsAny 按单字判断：例如“第1集导入…什么意思”里的“入”（来自“写入”）
+	// 与“集”组合，会把普通导入报错解释误判为必须新建分镜集。
+	for _, verb := range []string{"新增", "添加", "新建", "增加", "写入", "追加", "创建", "加一集", "加1集", "加一章", "加1章", "加个", "多加", "再加", "补一集", "补第"} {
+		verbRunes := []rune(verb)
+		for i := 0; i+len(verbRunes) <= len(runes); i++ {
+			if string(runes[i:i+len(verbRunes)]) != verb {
+				continue
+			}
+			if strings.ContainsAny(verb, "集章") {
+				return true
+			}
+			end := i + len(verbRunes)
+			limit := end + 12
+			if limit > len(runes) {
+				limit = len(runes)
+			}
+			for j := end; j < limit; j++ {
+				if strings.ContainsRune("，,。；;!！？?\n", runes[j]) {
+					break
+				}
+				if runes[j] == '集' || runes[j] == '章' {
+					return true
+				}
+			}
+		}
 	}
-	return true
+	return false
 }
 
 func cloudAgentActionContractSatisfied(state *cloudAgentRuntime) bool {
