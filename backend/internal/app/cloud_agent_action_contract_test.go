@@ -36,6 +36,20 @@ func TestCloudAgentActionContractSeparatesQuestionsNegationsAndEpisodes(t *testi
 	if contract := cloudAgentActionContractFor("添加第三章正文", &CloudAgentPageContext{Kind: "workspace", PageID: "home"}); contract.RequiredTool != "" {
 		t.Fatalf("episode creation escaped its drama page scope: %+v", contract)
 	}
+	for _, prompt := range []string{
+		"第1集:直通保真导入需要时长列，例如镜号、时长、动作、台词 \n以上报错 什么意思",
+		"第1集导入需要增加时长列",
+		"第2集这段导入报错是什么原因",
+	} {
+		if contract := cloudAgentActionContractFor(prompt, &CloudAgentPageContext{Kind: "drama", ProjectID: "project"}); contract.RequiredTool != "" {
+			t.Fatalf("prompt %q incorrectly required %s", prompt, contract.RequiredTool)
+		}
+	}
+	for _, prompt := range []string{"新增第2集", "添加第三章正文", "加一集", "在项目里追加一集分镜"} {
+		if contract := cloudAgentActionContractFor(prompt, &CloudAgentPageContext{Kind: "drama", ProjectID: "project"}); contract.RequiredTool != agenttool.DramaEpisodeCreate {
+			t.Fatalf("prompt %q episode creation contract = %+v", prompt, contract)
+		}
+	}
 }
 
 func TestCloudAgentActionContractRequiresARealToolReceipt(t *testing.T) {
