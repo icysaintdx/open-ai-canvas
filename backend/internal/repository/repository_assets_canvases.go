@@ -218,3 +218,14 @@ func (r *Repository) DeleteCanvasProject(userID string, id string) error {
 		return nil
 	})
 }
+
+// AssetForUserResource 按资源引用查找用户已登记的同类型素材，供外部 MCP 复用上传桥创建的素材记录。
+func (r *Repository) AssetForUserResource(userID, resourceID, kind string) (*model.Asset, error) {
+	var asset model.Asset
+	err := r.db.Where("user_id = ? AND kind = ? AND payload_json LIKE ?", userID, kind, `%"resource:`+resourceID+`"%`).
+		Order("created_at desc").First(&asset).Error
+	if err != nil {
+		return nil, err
+	}
+	return &asset, nil
+}

@@ -13,7 +13,7 @@ import (
 	"gorm.io/gorm"
 )
 
-const CurrentSchemaVersion int64 = 130
+const CurrentSchemaVersion int64 = 131
 
 const baselineSchemaChecksum = "sha256:open-ai-canvas-schema-v1-20260830"
 const schemaMigrationAppliedAtIndexChecksum = "sha256:schema-migrations-applied-at-index-v2-20260830"
@@ -504,6 +504,9 @@ var schemaMigrations = []migration{
 			return nil
 		}
 		return tx.Migrator().AddColumn(&model.LogicalModel{}, "OptionName")
+	}},
+	{version: 131, name: "canvas_api_tokens", checksum: "sha256:canvas-api-tokens-v131", apply: func(tx *gorm.DB) error {
+		return tx.AutoMigrate(&model.CanvasAPIToken{})
 	}},
 }
 
